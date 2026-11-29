@@ -489,6 +489,54 @@ func TestCricket_RecomputeScores_Marks(t *testing.T) {
 	}
 }
 
+func TestCricket_RecomputeScores_MPR(t *testing.T) {
+	g := makeTestCricketGame(2)
+	// Alternate turns so each player's throws land in rounds 1..3.
+	// p1: T20 (r1, 3 marks), D20 (r2, 2 marks), S10 (r3, non-cricket miss)
+	// p2: S19 (r1, 1 mark), S10 (r2, non-cricket miss)
+	g.Throw(seg("T20"))
+	g.EndTurn()
+	g.Throw(seg("S19"))
+	g.EndTurn()
+	g.Throw(seg("D20"))
+	g.EndTurn()
+	g.Throw(seg("S10"))
+	g.EndTurn()
+	g.Throw(seg("S10"))
+	g.EndTurn()
+
+	g.RecomputeScores()
+
+	want := map[string][]float64{
+		// Miss-only throws must still extend the series to their round.
+		"p0": {3, 2.5, 5.0 / 3.0},
+		"p1": {1, 0.5},
+	}
+	for _, p := range g.Players {
+		got := p.MPR
+		exp := want[p.ID]
+		if len(got) != len(exp) {
+			t.Fatalf("%s: expected MPR length %d, got %d (%v)", p.ID, len(exp), len(got), got)
+		}
+		for i := range exp {
+			d := got[i] - exp[i]
+			if d < -1e-9 || d > 1e-9 {
+				t.Fatalf("%s: MPR[%d] expected %g, got %g", p.ID, i, exp[i], got[i])
+			}
+		}
+	}
+}
+
+func TestCricket_MPR_EmptyHistory(t *testing.T) {
+	g := makeTestCricketGame(2)
+	g.RecomputeScores()
+	for _, p := range g.Players {
+		if len(p.MPR) != 0 {
+			t.Fatalf("expected empty MPR series, got %v", p.MPR)
+		}
+	}
+}
+
 // --- Non-cricket scoring edge cases ---
 
 func TestCricket_S10_NoMarks(t *testing.T) {

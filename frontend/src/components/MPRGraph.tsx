@@ -1,5 +1,4 @@
 import type { CricketGameState } from '../lib/types';
-import { CRICKET_NUMBERS } from '../lib/types';
 
 interface MPRGraphProps {
   state: CricketGameState;
@@ -12,44 +11,11 @@ const HEIGHT = 180;
 const CHART_W = WIDTH - PADDING.left - PADDING.right;
 const CHART_H = HEIGHT - PADDING.top - PADDING.bottom;
 
-function marksForThrow(segment: { type: number; value: number }): number {
-  if (!CRICKET_NUMBERS.includes(segment.value as typeof CRICKET_NUMBERS[number])) return 0;
-  if (segment.value === 25) {
-    return segment.type === 4 ? 2 : 1;
-  }
-  switch (segment.type) {
-    case 2: return 3;
-    case 1: return 2;
-    default: return 1;
-  }
-}
-
-function computeMPRPerRound(history: { segment: { type: number; value: number }; round: number }[]): number[] {
-  const maxRound = history.reduce((max, t) => Math.max(max, t.round), 0);
-  if (maxRound === 0) return [];
-
-  const cumulativeMarks = new Array(maxRound + 1).fill(0);
-  for (const t of history) {
-    cumulativeMarks[t.round] += marksForThrow(t.segment);
-  }
-
-  // Prefix sum
-  for (let i = 1; i <= maxRound; i++) {
-    cumulativeMarks[i] += cumulativeMarks[i - 1];
-  }
-
-  const mpr: number[] = [];
-  for (let r = 1; r <= maxRound; r++) {
-    mpr.push(cumulativeMarks[r] / r);
-  }
-  return mpr;
-}
-
 export default function MPRGraph({ state }: MPRGraphProps) {
   const playerData = state.players.map(p => ({
     name: p.name,
     isBot: p.is_bot,
-    mpr: computeMPRPerRound(p.history || []),
+    mpr: p.mpr || [],
   }));
 
   const maxRounds = Math.max(1, ...playerData.map(d => d.mpr.length));

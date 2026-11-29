@@ -20,6 +20,7 @@ type CricketPlayer struct {
 	TurnDarts  []ThrowRecord `json:"turn_darts"`
 	History    []ThrowRecord `json:"history"`
 	Opens      map[int]bool  `json:"opens"`
+	MPR        []float64     `json:"mpr"`
 }
 
 type CricketGameState struct {
@@ -44,6 +45,7 @@ func NewCricketGame(players []*CricketPlayer) *CricketGameState {
 			p.Marks[n] = 0
 			p.Opens[n] = false
 		}
+		p.MPR = []float64{}
 		stats[p.ID] = NewGameStats()
 	}
 
@@ -288,6 +290,8 @@ func (g *CricketGameState) RecomputeScores() {
 	marks := make(map[string]map[int]int)
 	opens := make(map[string]map[int]bool)
 	scores := make(map[string]int)
+	roundMarks := make(map[string]map[int]int)
+	maxRound := make(map[string]int)
 	for _, p := range g.Players {
 		marks[p.ID] = make(map[int]int)
 		opens[p.ID] = make(map[int]bool)
@@ -296,9 +300,14 @@ func (g *CricketGameState) RecomputeScores() {
 			opens[p.ID][n] = false
 		}
 		scores[p.ID] = 0
+		roundMarks[p.ID] = make(map[int]int)
 	}
 
 	for _, t := range allThrows {
+		if t.record.Round > maxRound[t.playerID] {
+			maxRound[t.playerID] = t.record.Round
+		}
+
 		seg := t.record.Segment
 		val := seg.Value
 		if !IsCricketNumber(val) {
@@ -312,6 +321,7 @@ func (g *CricketGameState) RecomputeScores() {
 		if val == 25 && seg.Type == Bullseye {
 			m = 2
 		}
+		roundMarks[t.playerID][t.record.Round] += m
 
 		alreadyOpen := opens[t.playerID][val]
 		marksBefore := marks[t.playerID][val]
@@ -342,7 +352,23 @@ func (g *CricketGameState) RecomputeScores() {
 		p.Score = scores[p.ID]
 		p.Marks = marks[p.ID]
 		p.Opens = opens[p.ID]
+		p.MPR = mprSeries(roundMarks[p.ID], maxRound[p.ID])
 	}
+}
+
+// mprSeries turns per-round mark totals into the running marks-per-round
+// series a player's MPR chart plots: cumulative marks divided by round.
+func mprSeries(roundMarks map[int]int, maxRound int) []float64 {
+	if maxRound == 0 {
+		return []float64{}
+	}
+	out := make([]float64, maxRound)
+	cum := roundMarks[0] // throws recorded before round 1 count toward every later round
+	for r := 1; r <= maxRound; r++ {
+		cum += roundMarks[r]
+		out[r-1] = float64(cum) / float64(r)
+	}
+	return out
 }
 
 // MarksForSegment returns how many marks a segment gives in cricket.

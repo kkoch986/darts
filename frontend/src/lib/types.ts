@@ -49,6 +49,7 @@ export interface CricketPlayer {
   darts_used: number;
   turn_darts: ThrowRecord[];
   history: ThrowRecord[];
+  mpr: number[];
 }
 
 export interface ThrowRecord {
