@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -598,5 +599,135 @@ func TestCheckout_FirstDartD25(t *testing.T) {
 	g.Throw(seg("DB"))
 	if !g.IsOver {
 		t.Fatal("should be over on DB")
+	}
+}
+
+// --- Bust scoring ---
+
+func TestBust_RevertsToPreBustScore(t *testing.T) {
+	g := makeTestGame(501, 2)
+	a, b := g.Players[0], g.Players[1]
+
+	// Seed prior turns: A has thrown 491 (on 10), B has thrown 451 (on 50).
+	a.History = []ThrowRecord{{Segment: seg("S1"), Label: "S1", Score: 491, Round: 1, DartNum: 1}}
+	a.Score = 10
+	b.History = []ThrowRecord{{Segment: seg("S1"), Label: "S1", Score: 451, Round: 1, DartNum: 1}}
+	b.Score = 50
+	a.ScoreAtTurnStart = 10
+	b.ScoreAtTurnStart = 50
+	g.CurrentPlayer = 0
+
+	// A on 10 throws S20 → bust, turn reverts to 10.
+	err := g.Throw(seg("S20"))
+	if err == nil {
+		t.Fatal("expected bust error")
+	}
+	if !a.Busted {
+		t.Fatal("expected player to be busted")
+	}
+	if a.Score != 10 {
+		t.Fatalf("immediately after bust: expected A on 10, got %d", a.Score)
+	}
+
+	// Full handler bust flow: EndTurn then RecomputeScores.
+	g.EndTurn()
+	g.RecomputeScores()
+
+	if a.Score != 10 {
+		t.Fatalf("after bust EndTurn+RecomputeScores: expected A on 10, got %d", a.Score)
+	}
+	if b.Score != 50 {
+		t.Fatalf("expected B to stay on 50, got %d", b.Score)
+	}
+}
+
+// --- Bust scoring, realistic multi-turn flow ---
+
+// playTurnX01 throws the given labels for the current player, then completes the
+// turn the way the HTTP handler does: EndTurn followed by RecomputeScores. The
+// state is then round-tripped through JSON, mimicking persistGameState followed
+// by hydration from the database before the next request.
+func playTurnX01(t *testing.T, g *X01GameState, labels ...string) *X01GameState {
+	t.Helper()
+	for _, l := range labels {
+		if err := g.Throw(seg(l)); err != nil {
+			t.Fatalf("throw %s: %v", l, err)
+		}
+	}
+	g.EndTurn()
+	g.RecomputeScores()
+	checkScoresX01(t, g)
+
+	data, err := json.Marshal(g)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var g2 X01GameState
+	if err := json.Unmarshal(data, &g2); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	checkScoresX01(t, &g2)
+	return &g2
+}
+
+// checkScoresX01 enforces the core invariant: score == starting score minus the
+// player's own thrown history.
+func checkScoresX01(t *testing.T, g *X01GameState) {
+	t.Helper()
+	for _, p := range g.Players {
+		total := 0
+		for _, r := range p.History {
+			total += r.Score
+		}
+		if p.Score != g.StartingScore-total {
+			t.Fatalf("player %s: score %d != %d-%d (history total)", p.ID, p.Score, g.StartingScore, total)
+		}
+	}
+}
+
+func TestBust_MultiTurn_RevertsToPreBustScore(t *testing.T) {
+	g := makeTestGame(501, 2)
+
+	// A throws 8 sixties then 11 (491 total → 10); B throws 7 sixties, one
+	// scoreless turn, then 31 (451 total → 50). Turns alternate A, B, A, B...
+	for i := 0; i < 7; i++ {
+		g = playTurnX01(t, g, "S20", "S20", "S20") // A: 60
+		g = playTurnX01(t, g, "S20", "S20", "S20") // B: 60
+	}
+	g = playTurnX01(t, g, "S20", "S20", "S20") // A turn 8: 60 → A on 21
+	g = playTurnX01(t, g)                      // B turn 8: scoreless, stays 81
+	g = playTurnX01(t, g, "S10", "S1")         // A turn 9: 11 → A on 10
+	g = playTurnX01(t, g, "S20", "S10", "S1")  // B turn 9: 31 → B on 50
+
+	a, b := g.Players[0], g.Players[1]
+	if a.Score != 10 || b.Score != 50 {
+		t.Fatalf("seeded: A=%d B=%d, want A=10 B=50", a.Score, b.Score)
+	}
+	if a.ScoreAtTurnStart != 10 {
+		t.Fatalf("before bust: A.ScoreAtTurnStart=%d, want 10", a.ScoreAtTurnStart)
+	}
+
+	// A on 10 throws S20 → bust. The turn must revert to 10, not leak any other score.
+	if err := g.Throw(seg("S20")); err == nil {
+		t.Fatal("expected bust error")
+	}
+	if !a.Busted {
+		t.Fatal("expected A to be busted")
+	}
+	if a.ScoreAtTurnStart != 10 {
+		t.Fatalf("at bust: A.ScoreAtTurnStart=%d, want 10", a.ScoreAtTurnStart)
+	}
+	if a.Score != 10 {
+		t.Fatalf("at bust: A.Score=%d, want 10", a.Score)
+	}
+
+	// Full handler bust flow: EndTurn then RecomputeScores.
+	g.EndTurn()
+	g.RecomputeScores()
+	if a.Score != 10 {
+		t.Fatalf("after bust flow: A.Score=%d, want 10", a.Score)
+	}
+	if b.Score != 50 {
+		t.Fatalf("after bust flow: B.Score=%d, want 50", b.Score)
 	}
 }

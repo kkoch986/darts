@@ -2701,12 +2701,15 @@
     const t = g.turn;
     g.current.push({ v, label });
     g.stats[t].darts += 1;
-    const start = g.visitStart;
     const next = g.scores[t] - v;
 
     if (next < 0 || next === 1 || (next === 0 && !dbl)) {
-      /* bust — the whole visit scores zero */
+      /* bust — the whole visit scores zero. Restore the busting player's own
+         pre-visit score: their live score plus whatever they had already
+         scored this visit. (g.visitStart is shared across both players and
+         tracks the previous thrower, so it can't be used for this.) */
       const prevScored = g.current.reduce((s, d) => s + d.v, 0) - v;
+      const start = g.scores[t] + prevScored;
       g.stats[t].scored -= prevScored;
       g.scores[t] = start;
       commitMatchVisit(g, t, { bust: true, score: 0, remaining: start, checkout: false });
