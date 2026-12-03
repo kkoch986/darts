@@ -37,6 +37,7 @@ func persistGameState(gameID string, state interface{}) {
 type CreateGameRequest struct {
 	Type          string         `json:"type"`
 	StartingScore int            `json:"starting_score,omitempty"`
+	MarksPer      int            `json:"marks_per,omitempty"`
 	Players       []PlayerConfig `json:"players"`
 	MatchLength   int            `json:"match_length,omitempty"`
 }
@@ -66,8 +67,8 @@ func CreateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Type != "x01" && req.Type != "cricket" {
-		http.Error(w, "game type must be 'x01' or 'cricket'", http.StatusBadRequest)
+	if req.Type != "x01" && req.Type != "cricket" && req.Type != "atw" {
+		http.Error(w, "game type must be 'x01', 'cricket' or 'atw'", http.StatusBadRequest)
 		return
 	}
 
@@ -119,6 +120,25 @@ func CreateGame(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		game := engine.NewCricketGame(players)
+		gameID = game.ID
+		state = game
+
+	case "atw":
+		players := make([]*engine.AtwPlayer, len(req.Players))
+		for i, pc := range req.Players {
+			pid := pc.PlayerID
+			if pid == "" {
+				pid = uuid.New().String()
+			}
+			pc.PlayerID = pid
+			players[i] = &engine.AtwPlayer{
+				ID:         pid,
+				Name:       pc.Name,
+				IsBot:      pc.IsBot,
+				Difficulty: pc.Difficulty,
+			}
+		}
+		game := engine.NewAtwGame(players, req.MarksPer)
 		gameID = game.ID
 		state = game
 	}
@@ -320,6 +340,36 @@ func Throw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(result)
 
+	case *engine.AtwGameState:
+		err := g.Throw(seg)
+		if err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(throwResult{Error: err.Error()})
+			return
+		}
+
+		db.RecordThrow(&db.GameThrow{
+			ID:           uuid.New().String(),
+			GameID:       id,
+			PlayerID:     g.CurrentTurnPlayer().ID,
+			RoundNum:     g.Round,
+			DartNum:      g.CurrentTurnPlayer().DartsUsed,
+			SegmentLabel: engine.SegmentLabel(seg),
+			Score:        engine.SegmentScore(seg),
+		})
+
+		result := throwResult{State: g}
+
+		if g.IsOver {
+			_, _ = db.CompleteGame(id, &g.Winner.ID)
+		}
+
+		persistGameState(id, g)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
+
 	default:
 		http.Error(w, "unknown game type", http.StatusInternalServerError)
 	}
@@ -422,6 +472,51 @@ func EndTurn(w http.ResponseWriter, r *http.Request) {
 
 		if g.CurrentTurnPlayer().IsBot {
 			aiTurns := playBotTurnsCricket(g)
+			result.AiTurns = aiTurns
+			if g.IsOver {
+				_, _ = db.CompleteGame(id, &g.Winner.ID)
+			}
+		}
+
+		persistGameState(id, g)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
+
+	case *engine.AtwGameState:
+		p := g.CurrentTurnPlayer()
+		if !g.IsOver {
+			for p.DartsUsed < 3 {
+				p.DartsUsed++
+				record := engine.ThrowRecord{
+					Segment: engine.Segment{Type: engine.Single, Value: 0, Multiplier: 1},
+					Label:   "UNK",
+					Score:   0,
+					Round:   g.Round,
+					DartNum: p.DartsUsed,
+				}
+				p.TurnDarts = append(p.TurnDarts, record)
+				if stats, ok := g.Stats[p.ID]; ok {
+					stats.SegmentHits["UNK"]++
+				}
+				db.RecordThrow(&db.GameThrow{
+					ID:           uuid.New().String(),
+					GameID:       id,
+					PlayerID:     p.ID,
+					RoundNum:     g.Round,
+					DartNum:      p.DartsUsed,
+					SegmentLabel: "UNK",
+					Score:        0,
+				})
+			}
+		}
+		g.EndTurn()
+		g.RecomputeScores()
+
+		result := endTurnResult{State: g}
+
+		if g.CurrentTurnPlayer().IsBot {
+			aiTurns := playBotTurnsAtw(g)
 			result.AiTurns = aiTurns
 			if g.IsOver {
 				_, _ = db.CompleteGame(id, &g.Winner.ID)
@@ -537,6 +632,43 @@ func playBotTurnsCricket(g *engine.CricketGameState) []*AiThrowResult {
 	return results
 }
 
+func playBotTurnsAtw(g *engine.AtwGameState) []*AiThrowResult {
+	p := g.CurrentTurnPlayer()
+	opp := engine.NewOpponent(p.Name, engine.Persona(p.Difficulty))
+
+	var results []*AiThrowResult
+	for i := 0; i < 3; i++ {
+		if g.IsOver {
+			break
+		}
+		botRes := opp.ThrowAtw(p.Progress, g.MarksPer == 3)
+		progressBefore := p.Progress
+		err := g.Throw(botRes.Segment)
+		points := p.Progress - progressBefore
+
+		results = append(results, &AiThrowResult{
+			PlayerID: p.ID,
+			Name:     p.Name,
+			Aim:      botRes.AimLabel,
+			Segment:  engine.SegmentLabel(botRes.Segment),
+			Score:    engine.SegmentScore(botRes.Segment),
+			Points:   points,
+		})
+
+		if err != nil {
+			results[len(results)-1].Error = err.Error()
+			break
+		}
+	}
+
+	if !g.IsOver {
+		g.EndTurn()
+		g.RecomputeScores()
+	}
+
+	return results
+}
+
 func UndoLastThrow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -567,6 +699,17 @@ func UndoLastThrow(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(undoResult{State: g})
 
 	case *engine.CricketGameState:
+		if err := g.UndoLastThrow(); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(undoResult{Error: err.Error()})
+			return
+		}
+		persistGameState(id, g)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(undoResult{State: g})
+
+	case *engine.AtwGameState:
 		if err := g.UndoLastThrow(); err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -653,6 +796,11 @@ func ListGamesWithDetails(w http.ResponseWriter, r *http.Request) {
 						if p, ok := pRaw.(map[string]interface{}); ok {
 							name, _ := p["name"].(string)
 							score, _ := p["score"].(float64)
+							if score == 0 {
+								if prog, ok := p["progress"].(float64); ok {
+									score = prog
+								}
+							}
 							if name != "" {
 								g.Players = append(g.Players, name)
 								g.Scores[name] = int(score)
@@ -714,6 +862,12 @@ func hydrateGameState(gameID string, raw interface{}) interface{} {
 		}
 	case "cricket":
 		var g engine.CricketGameState
+		if err := json.Unmarshal(reJSON, &g); err == nil {
+			refreshGameAdvice(&g)
+			return &g
+		}
+	case "atw":
+		var g engine.AtwGameState
 		if err := json.Unmarshal(reJSON, &g); err == nil {
 			refreshGameAdvice(&g)
 			return &g
@@ -807,6 +961,34 @@ func CreateNextMatchGame(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		game := engine.NewCricketGame(players)
+		gameID = game.ID
+		state = game
+
+	case "atw":
+		marksPer := 1
+		if stateJSON, err := db.LoadMatchState(id); err == nil && stateJSON != "" {
+			var sm map[string]interface{}
+			if json.Unmarshal([]byte(stateJSON), &sm) == nil {
+				if v, ok := sm["marks_per"].(float64); ok && int(v) == 3 {
+					marksPer = 3
+				}
+			}
+		}
+		players := make([]*engine.AtwPlayer, len(matchPlayers))
+		for i, mp := range matchPlayers {
+			p, _ := db.GetPlayer(mp.PlayerID)
+			name := mp.PlayerID
+			if p != nil {
+				name = p.Name
+			}
+			players[i] = &engine.AtwPlayer{
+				ID:         mp.PlayerID,
+				Name:       name,
+				IsBot:      mp.IsBot,
+				Difficulty: *mp.Difficulty,
+			}
+		}
+		game := engine.NewAtwGame(players, marksPer)
 		gameID = game.ID
 		state = game
 	}

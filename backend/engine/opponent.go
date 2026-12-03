@@ -474,6 +474,30 @@ func (o *Opponent) cricketAimFor(val int) Segment {
 	return Segment{Type: Triple, Value: val, Multiplier: 3}
 }
 
+// ThrowAtw aims at the next Around the World station. Hit odds come from the
+// persona's deviation: only throws that land back on the target value count.
+func (o *Opponent) ThrowAtw(progress int, marksMode bool) BotResult {
+	var aim Segment
+	if progress >= 20 {
+		// Bull station: any bull hits. Marks mode always aims the big bull.
+		if marksMode {
+			aim = Segment{Type: Bullseye, Value: 25, Multiplier: 2}
+		} else if o.RNG.Float64() < 0.7 {
+			aim = Segment{Type: Bullseye, Value: 25, Multiplier: 2}
+		} else {
+			aim = Segment{Type: OuterBull, Value: 25, Multiplier: 1}
+		}
+	} else {
+		n := progress + 1
+		if marksMode {
+			aim = Segment{Type: Triple, Value: n, Multiplier: 3}
+		} else {
+			aim = Segment{Type: Single, Value: n, Multiplier: 1}
+		}
+	}
+	return BotResult{Segment: o.deviate(aim), AimLabel: SegmentLabel(aim)}
+}
+
 // ─── Checkout Helper ────────────────────────────────────────────────────────────
 
 func smartCheckout(remaining int) (Segment, bool) {

@@ -51,6 +51,7 @@ type ThrowRecord struct {
 	Timestamp  time.Time `json:"timestamp"`
 	Busted     bool      `json:"busted,omitempty"`
 	ExtraScore int       `json:"extra_score,omitempty"`
+	PrevMarks  int       `json:"prev_marks,omitempty"`
 }
 
 func NewX01Game(cfg X01Config, players []*X01Player) *X01GameState {

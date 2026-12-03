@@ -31,14 +31,20 @@ type MatchResponse struct {
 type CreateMatchRequest struct {
 	Type              string         `json:"type"`
 	StartingScore     int            `json:"starting_score,omitempty"`
+	MarksPer          int            `json:"marks_per,omitempty"`
 	MatchLength       int            `json:"match_length,omitempty"`
 	FirstThrowerIndex int            `json:"first_thrower_index,omitempty"`
 	Players           []PlayerConfig `json:"players"`
 }
 
 func createMatchInternal(req CreateMatchRequest) (*engine.MatchState, error) {
-	if req.Type != "x01" && req.Type != "cricket" {
-		return nil, fmt.Errorf("game type must be 'x01' or 'cricket'")
+	if req.Type != "x01" && req.Type != "cricket" && req.Type != "atw" {
+		return nil, fmt.Errorf("game type must be 'x01', 'cricket' or 'atw'")
+	}
+
+	marksPer := req.MarksPer
+	if req.Type == "atw" && marksPer != 1 && marksPer != 3 {
+		return nil, fmt.Errorf("marks_per must be 1 or 3")
 	}
 
 	matchLength := req.MatchLength
@@ -73,7 +79,7 @@ func createMatchInternal(req CreateMatchRequest) (*engine.MatchState, error) {
 		firstThrower = 0
 	}
 
-	match, err := engine.NewMatch(req.Type, startScore, matchLength, players, firstThrower)
+	match, err := engine.NewMatch(req.Type, startScore, marksPer, matchLength, players, firstThrower)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +238,22 @@ func ThrowInMatch(w http.ResponseWriter, r *http.Request) {
 		persistMatchState(match)
 		persistCurrentLeg(match)
 
+	case *engine.AtwGameState:
+		err := g.Throw(seg)
+		if err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(MatchResponse{Error: err.Error()})
+			return
+		}
+
+		recordThrow(match, engine.SegmentLabel(seg), engine.SegmentScore(seg))
+		if g.IsOver {
+			finishLeg(match, g.ID)
+		}
+		persistMatchState(match)
+		persistCurrentLeg(match)
+
 	default:
 		http.Error(w, "unknown match game type", http.StatusInternalServerError)
 		return
@@ -323,6 +345,38 @@ func EndTurnInMatch(w http.ResponseWriter, r *http.Request) {
 		}
 		persistMatchState(match)
 		persistCurrentLeg(match)
+
+	case *engine.AtwGameState:
+		p := g.CurrentTurnPlayer()
+		if !p.IsBot && !g.IsOver {
+			for p.DartsUsed < 3 {
+				p.DartsUsed++
+				record := engine.ThrowRecord{
+					Segment: engine.Segment{Type: engine.Single, Value: 0, Multiplier: 1},
+					Label:   "UNK",
+					Score:   0,
+					Round:   g.Round,
+					DartNum: p.DartsUsed,
+				}
+				p.TurnDarts = append(p.TurnDarts, record)
+				if stats, ok := g.Stats[p.ID]; ok {
+					stats.SegmentHits["UNK"]++
+				}
+				recordThrow(match, "UNK", 0)
+			}
+			g.EndTurn()
+			g.RecomputeScores()
+		}
+
+		for g.CurrentTurnPlayer().IsBot && !g.IsOver {
+			aiTurns = append(aiTurns, playBotTurnsAtwInMatch(match, g)...)
+		}
+
+		if g.IsOver {
+			finishLeg(match, g.ID)
+		}
+		persistMatchState(match)
+		persistCurrentLeg(match)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -357,6 +411,13 @@ func UndoInMatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case *engine.CricketGameState:
+		if err := g.UndoLastThrow(); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(MatchResponse{Error: err.Error()})
+			return
+		}
+	case *engine.AtwGameState:
 		if err := g.UndoLastThrow(); err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -513,6 +574,10 @@ func persistCurrentLeg(match *engine.MatchState) {
 		gameID = g.ID
 		b, _ := json.Marshal(g)
 		stateJSON = string(b)
+	case *engine.AtwGameState:
+		gameID = g.ID
+		b, _ := json.Marshal(g)
+		stateJSON = string(b)
 	default:
 		return
 	}
@@ -555,6 +620,10 @@ func finishLeg(match *engine.MatchState, gameID string) {
 		if g.Winner != nil {
 			winnerID = g.Winner.ID
 		}
+	case *engine.AtwGameState:
+		if g.Winner != nil {
+			winnerID = g.Winner.ID
+		}
 	}
 
 	// Mark the leg completed.
@@ -582,6 +651,12 @@ func recordThrow(match *engine.MatchState, label string, score int) {
 		round = g.Round
 		dartNum = p.DartsUsed
 	case *engine.CricketGameState:
+		gameID = g.ID
+		p := g.CurrentTurnPlayer()
+		playerID = p.ID
+		round = g.Round
+		dartNum = p.DartsUsed
+	case *engine.AtwGameState:
 		gameID = g.ID
 		p := g.CurrentTurnPlayer()
 		playerID = p.ID
@@ -690,6 +765,35 @@ func playBotTurnsCricketInMatch(match *engine.MatchState, g *engine.CricketGameS
 	return results
 }
 
+func playBotTurnsAtwInMatch(match *engine.MatchState, g *engine.AtwGameState) []*AiThrowResult {
+	p := g.CurrentTurnPlayer()
+	opp := engine.NewOpponent(p.Name, engine.Persona(p.Difficulty))
+
+	var results []*AiThrowResult
+	for i := 0; i < 3; i++ {
+		if g.IsOver {
+			break
+		}
+		botRes := opp.ThrowAtw(p.Progress, g.MarksPer == 3)
+		progressBefore := p.Progress
+		g.Throw(botRes.Segment)
+		recordThrow(match, engine.SegmentLabel(botRes.Segment), engine.SegmentScore(botRes.Segment))
+		results = append(results, &AiThrowResult{
+			PlayerID: p.ID,
+			Name:     p.Name,
+			Aim:      botRes.AimLabel,
+			Segment:  engine.SegmentLabel(botRes.Segment),
+			Score:    engine.SegmentScore(botRes.Segment),
+			Points:   p.Progress - progressBefore,
+		})
+	}
+	if !g.IsOver {
+		g.EndTurn()
+		g.RecomputeScores()
+	}
+	return results
+}
+
 func loadMatchFromDB(id string) (*engine.MatchState, error) {
 	stateJSON, err := db.LoadMatchState(id)
 	if err != nil || stateJSON == "" {
@@ -718,6 +822,11 @@ func loadMatchFromDB(id string) (*engine.MatchState, error) {
 			if err := json.Unmarshal(cs, &g); err == nil {
 				match.CurrentGameState = &g
 				refreshGameAdvice(&g)
+			}
+		case "atw":
+			var g engine.AtwGameState
+			if err := json.Unmarshal(cs, &g); err == nil {
+				match.CurrentGameState = &g
 			}
 		}
 	}
@@ -811,6 +920,18 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 			marks := 0
 			for _, n := range engine.CricketNumbers {
 				marks += p.Marks[n]
+			}
+			legMarks[p.ID] = append(legMarks[p.ID], marks)
+		}
+	case *engine.AtwGameState:
+		for _, p := range g.Players {
+			legDarts[p.ID] = append(legDarts[p.ID], p.DartsUsed)
+			marks := 0
+			for _, r := range p.History {
+				marks += r.ExtraScore
+			}
+			for _, r := range p.TurnDarts {
+				marks += r.ExtraScore
 			}
 			legMarks[p.ID] = append(legMarks[p.ID], marks)
 		}

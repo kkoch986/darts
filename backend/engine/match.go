@@ -27,6 +27,7 @@ type MatchState struct {
 	ID                string           `json:"id"`
 	Type              string           `json:"type"`
 	StartingScore     int              `json:"starting_score,omitempty"`
+	MarksPer          int              `json:"marks_per,omitempty"`
 	TotalGames        int              `json:"total_games"`
 	Status            string           `json:"status"`
 	WinnerID          *string          `json:"winner_id,omitempty"`
@@ -37,11 +38,12 @@ type MatchState struct {
 	GamesPlayed       int              `json:"games_played"`
 	FirstThrowerIndex int              `json:"first_thrower_index"`
 	LegHistory        []MatchLegResult `json:"leg_history"`
+	AtwVisits         []AtwVisit       `json:"atw_visits,omitempty"`
 	CreatedAt         time.Time        `json:"created_at"`
 }
 
 // NewMatch creates a new match and starts the first leg.
-func NewMatch(gameType string, startingScore int, totalGames int, players []*MatchPlayer, firstThrowerIndex int) (*MatchState, error) {
+func NewMatch(gameType string, startingScore int, marksPer int, totalGames int, players []*MatchPlayer, firstThrowerIndex int) (*MatchState, error) {
 	if totalGames < 1 {
 		totalGames = 1
 	}
@@ -56,6 +58,7 @@ func NewMatch(gameType string, startingScore int, totalGames int, players []*Mat
 		ID:                uuid.New().String(),
 		Type:              gameType,
 		StartingScore:     startingScore,
+		MarksPer:          marksPer,
 		TotalGames:        totalGames,
 		Status:            "active",
 		Players:           players,
@@ -105,6 +108,20 @@ func (m *MatchState) startNewLeg() {
 		game := NewCricketGame(cricketPlayers)
 		game.CurrentPlayer = startPlayer
 		m.CurrentGameState = game
+	case "atw":
+		atwPlayers := make([]*AtwPlayer, len(m.Players))
+		for i, mp := range m.Players {
+			atwPlayers[i] = &AtwPlayer{
+				ID:         mp.ID,
+				Name:       mp.Name,
+				IsBot:      mp.IsBot,
+				Difficulty: mp.Difficulty,
+			}
+		}
+		game := NewAtwGame(atwPlayers, m.MarksPer)
+		game.CurrentPlayer = startPlayer
+		game.Leg = m.CurrentGameIndex + 1
+		m.CurrentGameState = game
 	}
 }
 
@@ -114,14 +131,16 @@ func (m *MatchState) NeededWins() int {
 }
 
 // CurrentGame returns the current leg's game state as concrete types.
-func (m *MatchState) CurrentGame() (x01 *X01GameState, cricket *CricketGameState, ok bool) {
+func (m *MatchState) CurrentGame() (x01 *X01GameState, cricket *CricketGameState, atw *AtwGameState, ok bool) {
 	switch g := m.CurrentGameState.(type) {
 	case *X01GameState:
-		return g, nil, true
+		return g, nil, nil, true
 	case *CricketGameState:
-		return nil, g, true
+		return nil, g, nil, true
+	case *AtwGameState:
+		return nil, nil, g, true
 	}
-	return nil, nil, false
+	return nil, nil, nil, false
 }
 
 // RecordLegWin should be called after the current leg ends. It updates match scores,
@@ -140,6 +159,11 @@ func (m *MatchState) RecordLegWin(winnerID string) bool {
 	case *CricketGameState:
 		if g != nil {
 			gameID = g.ID
+		}
+	case *AtwGameState:
+		if g != nil {
+			gameID = g.ID
+			m.AtwVisits = append(m.AtwVisits, g.Visits...)
 		}
 	}
 
