@@ -198,8 +198,15 @@ func ThrowInMatch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			// Bust handling mirrors the old game endpoint.
 			if g.CurrentTurnPlayer().Busted {
+				// The busted visit scores zero: drop its already-recorded darts
+				// so match totals and averages stay accurate. Each player visits
+				// once per round, so the round identifies the visit unambiguously.
+				busted := g.CurrentTurnPlayer()
+				bustRound := g.Round
 				g.EndTurn()
 				g.RecomputeScores()
+				db.DB.Exec(`DELETE FROM game_throws WHERE game_id = ? AND player_id = ? AND round_num = ?`,
+					g.ID, busted.ID, bustRound)
 				persistCurrentLeg(match)
 
 				if g.IsOver {
@@ -838,11 +845,19 @@ func strPtr(s string) *string {
 }
 
 type matchStats struct {
-	LegsWon     map[string]int     `json:"legs_won"`
-	Averages    map[string]float64 `json:"averages"`
-	MPR         map[string]float64 `json:"mpr"`
-	Checkout    map[string]float64 `json:"checkout_pct"`
-	DartsPerLeg map[string]float64 `json:"darts_per_leg"`
+	LegsWon     map[string]int         `json:"legs_won"`
+	Averages    map[string]float64     `json:"averages"`
+	MPR         map[string]float64     `json:"mpr"`
+	Checkout    map[string]float64     `json:"checkout_pct"`
+	DartsPerLeg map[string]float64     `json:"darts_per_leg"`
+	Totals      map[string]matchTotals `json:"totals,omitempty"`
+}
+
+// matchTotals accumulates a player's darts and scored points across every leg
+// of a match, so clients can render match-wide averages without replaying legs.
+type matchTotals struct {
+	Darts int `json:"darts"`
+	Score int `json:"score"`
 }
 
 func computeMatchStats(match *engine.MatchState) matchStats {
@@ -852,6 +867,7 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 		MPR:         make(map[string]float64),
 		Checkout:    make(map[string]float64),
 		DartsPerLeg: make(map[string]float64),
+		Totals:      make(map[string]matchTotals),
 	}
 
 	legDarts := make(map[string][]int)
@@ -904,6 +920,10 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 			legDarts[pid] = append(legDarts[pid], d)
 			legScores[pid] = append(legScores[pid], scoreByPlayer[pid])
 			legMarks[pid] = append(legMarks[pid], marksByPlayer[pid])
+			t := stats.Totals[pid]
+			t.Darts += d
+			t.Score += scoreByPlayer[pid]
+			stats.Totals[pid] = t
 		}
 	}
 
@@ -912,7 +932,16 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 	case *engine.X01GameState:
 		for _, p := range g.Players {
 			legDarts[p.ID] = append(legDarts[p.ID], p.DartsUsed)
-			legScores[p.ID] = append(legScores[p.ID], p.TotalScore)
+			scored, darts := 0, 0
+			if s, ok := g.Stats[p.ID]; ok {
+				scored = s.TotalScore
+				darts = s.ThrowCount
+			}
+			legScores[p.ID] = append(legScores[p.ID], scored)
+			t := stats.Totals[p.ID]
+			t.Darts += darts
+			t.Score += scored
+			stats.Totals[p.ID] = t
 		}
 	case *engine.CricketGameState:
 		for _, p := range g.Players {
@@ -922,6 +951,11 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 				marks += p.Marks[n]
 			}
 			legMarks[p.ID] = append(legMarks[p.ID], marks)
+			if s, ok := g.Stats[p.ID]; ok {
+				t := stats.Totals[p.ID]
+				t.Darts += s.ThrowCount
+				stats.Totals[p.ID] = t
+			}
 		}
 	case *engine.AtwGameState:
 		for _, p := range g.Players {
@@ -934,6 +968,11 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 				marks += r.ExtraScore
 			}
 			legMarks[p.ID] = append(legMarks[p.ID], marks)
+			if s, ok := g.Stats[p.ID]; ok {
+				t := stats.Totals[p.ID]
+				t.Darts += s.ThrowCount
+				stats.Totals[p.ID] = t
+			}
 		}
 	}
 

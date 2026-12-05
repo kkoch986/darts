@@ -30,6 +30,7 @@ type CheckoutPracticeResponse struct {
 	StartingScore int                  `json:"starting_score"`
 	State         *engine.X01GameState `json:"state"`
 	Result        string               `json:"result,omitempty"`
+	Error         string               `json:"error,omitempty"`
 }
 
 type CheckoutThrowRequest struct {
@@ -55,6 +56,7 @@ func StartCheckoutPractice(w http.ResponseWriter, r *http.Request) {
 	game := engine.NewX01Game(engine.X01Config{StartingScore: req.StartingScore}, []*engine.X01Player{player})
 	// Override the player score to the requested starting score for checkout practice
 	game.Players[0].Score = req.StartingScore
+	refreshGameAdvice(game)
 
 	pid := uuid.New().String()
 	practiceMu.Lock()
@@ -106,6 +108,7 @@ func CheckoutPracticeThrow(w http.ResponseWriter, r *http.Request) {
 		game.EndTurn()
 		game.RecomputeScores()
 	}
+	refreshGameAdvice(game)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(CheckoutPracticeResponse{
@@ -113,7 +116,15 @@ func CheckoutPracticeThrow(w http.ResponseWriter, r *http.Request) {
 		StartingScore: game.StartingScore,
 		State:         game,
 		Result:        result,
+		Error:         errText(throwErr),
 	})
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 /* ---------- target practice drill ---------- */
