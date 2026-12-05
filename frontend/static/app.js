@@ -329,27 +329,18 @@
   }
   let recent = [];
 
-  const CHECKOUT_ROUTES = {
-    170: "T20 · T20 · Double bull",
-    121: "T20 · T11 · D14",
-    100: "T20 · D20",
-    80: "T20 · D10",
-    62: "T14 · D10",
-    50: "18 · D16",
-    40: "D20",
-    32: "D16",
-    20: "D10",
-  };
-
-  const routeForScore = (n) =>
-    CHECKOUT_ROUTES[n] || (n >= 2 && n <= 40 && n % 2 === 0 ? `D${n / 2}` : "");
-
-  /* play view state */
+  /* play view state — games live on the backend; this is view state only */
   let playId = null;
+  let playMatch = null;
+  let playGameIndex = 0;
   let playMult = 1;
   let playMsg = "";
+  let pendingVisitMsg = "";
   let goHomeAfterSheet = false;
   let aiTimer = null;
+  let aiPlay = null;
+  /* active matches fetched from the backend for the home list */
+  let matchList = [];
 
   /* view state: "home" | "hub" | "stats" */
   let view = "home";
@@ -501,17 +492,21 @@
     const saved = await targetRepo.hydrate();
     if (token !== null && token !== profileToken) return false;
     players = Array.isArray(saved.players) ? saved.players : [];
-    active = Array.isArray(saved.active) ? saved.active : [];
+    /* the registry only holds practice drills now — matches live on the
+       backend and are listed through refreshMatches() */
+    active = (Array.isArray(saved.active) ? saved.active : [])
+      .filter((g) => g && g.kind === "practice" && g.id && g.state);
     recent = Array.isArray(saved.recent) ? saved.recent : [];
     const stamped = normalizeRecentTimestamps(recent);
     recent = stamped.rows;
     if (stamped.changed) targetRepo.recentResults.save(recent);
-    active.forEach((g) => { if (g.kind === "practice") normalizePlay(g); });
+    active.forEach((g) => { if (g.practice === "checkout") g.visits = g.visits || 0; });
     state.slots.forEach((slot) => {
       if (slot.source === "known" && !playerById(slot.playerId)) {
         slot.playerId = players[0] ? players[0].id : null;
       }
     });
+    await refreshMatches();
     return true;
   }
 
@@ -647,18 +642,64 @@
   }
 
   /* ---------- active games ---------- */
+  /* Practice drills keep a local registry entry (their backend session has
+     no list endpoint); matches come from GET /matches with full state. */
+  function matchCardRow(m) {
+    const scores = m.game_scores || {};
+    return {
+      kind: "match",
+      id: m.id,
+      game: m.type,
+      starting: m.starting_score,
+      marksPer: (m.current_game_state && m.current_game_state.marks_per) || 1,
+      len: m.total_games,
+      legsWon: (m.players || []).map((p) => scores[p.id] || 0),
+      players: (m.players || []).map((p) => ({ name: p.name })),
+      startedAt: Date.parse(m.created_at) || Date.now(),
+      state: m,
+    };
+  }
+
+  async function refreshMatches() {
+    try {
+      const rows = await apiJSON("/matches");
+      const list = Array.isArray(rows) ? rows : [];
+      const actives = list.filter((r) => r && r.status === "active" && r.id);
+      const states = await Promise.all(actives.map((r) =>
+        apiJSON(`/matches/${encodeURIComponent(r.id)}`).then((x) => x && x.match).catch(() => null)));
+      matchList = states.filter(Boolean).map(matchCardRow);
+    } catch {
+      matchList = [];
+    }
+  }
+
+  const activeRows = () =>
+    [...active, ...matchList].sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+
+  const checkoutDartsUsed = (s) => {
+    const p = s && s.players && s.players[0];
+    if (!p) return 0;
+    return (p.history || []).length + (p.turn_darts || []).length;
+  };
+
   function activeMeta(g) {
     if (g.kind === "practice") {
-      if (g.practice === "target") return { title: `Target practice · ${targetName(g.target)}`, meta: `${g.done} / ${g.darts} darts`, fill: (g.done / g.darts) * 100 };
-      if (g.practice === "checkout") return { title: `Checkout practice · ${g.score}`, meta: `${g.darts} darts used`, fill: Math.min(100, (g.darts / 3) * 100) };
-      const seq = Array.isArray(g.seq) && g.seq.length ? g.seq : g9Seq(g.variant);
-      const idx = Math.max(0, Math.min(seq.length, Number(g.idx) || 0));
+      const s = g.state || {};
+      if (g.practice === "target") {
+        return { title: `Target practice · ${targetName(s.target)}`, meta: `${s.done || 0} / ${s.darts} darts`, fill: ((s.done || 0) / (s.darts || 1)) * 100 };
+      }
+      if (g.practice === "checkout") {
+        const darts = checkoutDartsUsed(s);
+        return { title: `Checkout practice · ${g.score}`, meta: `${darts} darts used`, fill: Math.min(100, (darts / 3) * 100) };
+      }
+      const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
+      const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
       const target = seq[idx];
       return {
-        title: `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`,
+        title: `Game of 9 · ${s.variant === "501" ? "501 order" : "Cricket order"}`,
         meta: target === "bull"
-          ? `Bull · ${g.bullStreak || 0} of 3 rounds in a row`
-          : `${g9TargetName(target)} · ${g.streak || 0} of 9 in a row`,
+          ? `Bull · ${s.bullStreak || 0} of 3 rounds in a row`
+          : `${g9TargetName(target)} · ${s.streak || 0} of 9 in a row`,
         fill: (idx / seq.length) * 100,
       };
     }
@@ -718,10 +759,11 @@
   function renderActive() {
     const wrap = $("#active-list");
     const count = $("#active-count");
-    count.hidden = active.length === 0;
-    count.textContent = `${active.length} live`;
+    const rows = activeRows();
+    count.hidden = rows.length === 0;
+    count.textContent = `${rows.length} live`;
 
-    if (active.length === 0) {
+    if (rows.length === 0) {
       wrap.innerHTML = emptyActiveHtml(
         "Nothing on the board",
         "Start a match or a practice above — anything you leave unfinished shows up here so you can pick it straight back up."
@@ -729,7 +771,7 @@
       return;
     }
 
-    wrap.innerHTML = active.map(activeCardHtml).join("");
+    wrap.innerHTML = rows.map(activeCardHtml).join("");
   }
 
   /* hub: practice-only active list */
@@ -1510,21 +1552,22 @@
 
   /* ---------- sheet: resume ---------- */
   function openResume(id) {
-    const g = active.find((x) => x.id === id);
+    const g = active.find((x) => x.id === id) || matchList.find((x) => x.id === id);
     if (!g) return;
     let rows = "";
     let title = "";
     if (g.kind === "practice") {
+      const s = g.state || {};
       if (g.practice === "target") {
-        title = `Target practice · ${targetName(g.target)}`;
-        rows = `<div class="summary__row"><dt>Progress</dt><dd>${g.done} / ${g.darts} darts</dd></div>`;
+        title = `Target practice · ${targetName(s.target)}`;
+        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.done || 0} / ${s.darts} darts</dd></div>`;
       } else if (g.practice === "checkout") {
         title = `Checkout practice · ${g.score}`;
-        rows = `<div class="summary__row"><dt>Darts used</dt><dd>${g.darts}</dd></div>`;
+        rows = `<div class="summary__row"><dt>Darts used</dt><dd>${checkoutDartsUsed(s)}</dd></div>`;
       } else {
-        const seq = Array.isArray(g.seq) && g.seq.length ? g.seq : g9Seq(g.variant);
-        const idx = Math.max(0, Math.min(seq.length, Number(g.idx) || 0));
-        title = `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`;
+        const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
+        const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
+        title = `Game of 9 · ${s.variant === "501" ? "501 order" : "Cricket order"}`;
         rows = `
           <div class="summary__row"><dt>Targets cleared</dt><dd>${idx} / ${seq.length}</dd></div>
           <div class="summary__row"><dt>Now</dt><dd>${esc(g9TargetName(seq[idx] || "bull"))}${idx >= seq.length ? " · complete" : ""}</dd></div>`;
@@ -1532,7 +1575,8 @@
       rows += `<div class="summary__row"><dt>Started</dt><dd>${timeAgo(g.startedAt)}</dd></div>`;
     } else {
       const label = badgeOf(g);
-      const pts = Array.isArray(g.points) ? g.points : [0, 0];
+      const st = g.state || {};
+      const pts = [0, 1].map((i) => ((st.players || [])[i] || {}).score || 0);
       title = `${g.players[0].name} vs ${g.players[1].name}`;
       rows = `
         <div class="summary__row"><dt>Type</dt><dd>${esc(label)}</dd></div>
@@ -1554,7 +1598,8 @@
   }
 
   /* ---------- start handlers ---------- */
-  function startMatch() {
+  /* Every game is created on the backend; singles are match length 1. */
+  async function startMatch() {
     const [s0, s1] = state.slots;
     if (s0.source === "known" && !playerById(s0.playerId)) {
       toast("Add a player for Player 1 first.");
@@ -1570,52 +1615,34 @@
       toast("Pick two different players, or make one an AI opponent.");
       return;
     }
-    const toCfg = (slot) => {
+    const toPlayer = (slot) => {
       if (slot.source === "ai") {
         const d = diffById(slot.difficulty) || defaultOpponent();
-        return {
-          name: `AI · ${d.label}`, short: `AI · ${d.label}`, kind: "ai",
-          difficulty: d.difficulty || d.id, opponent: d.id,
-        };
+        return { name: `AI · ${d.label}`, is_bot: true, difficulty: d.difficulty || d.id };
       }
       const p = playerById(slot.playerId);
-      if (!p) return { name: "Player", short: "Player", kind: "known" };
-      return { name: p.name, short: p.short || p.name, kind: "known" };
+      return { name: p ? p.name : "Player", is_bot: false };
     };
-    const game = {
-      id: `g-${Date.now()}`,
-      kind: "match",
-      game: state.game,
-      starting: state.game === "01" ? state.score : undefined,
-      marksPer: state.game === "atw" ? state.atwMarks : undefined,
-      atwMarks: state.game === "atw" ? [0, 0] : undefined,
-      len: state.len,
-      players: [toCfg(state.slots[0]), toCfg(state.slots[1])],
-      legsWon: [0, 0],
-      firstThrower: state.firstThrower,
-      startedAt: Date.now(),
-    };
-    active.unshift(game);
-    repo.activeGames.save(active);
-    renderActive();
-    renderHubActive();
-    location.hash = `#/play/${game.id}`;
-  }
-
-  function makeTargetGame(target, darts) {
-    return {
-      id: `g-${Date.now()}`, kind: "practice", practice: "target",
-      target, darts, done: 0, hits: 0, streak: 0, best: 0,
-      current: [], startedAt: Date.now(),
-    };
-  }
-
-  function makeCheckoutGame(score) {
-    return {
-      id: `g-${Date.now()}`, kind: "practice", practice: "checkout",
-      score, remaining: score, darts: 0, visits: 0,
-      current: [], visitStart: score, startedAt: Date.now(),
-    };
+    try {
+      const resp = await apiJSON("/matches", {
+        method: "POST",
+        body: JSON.stringify({
+          type: state.game === "01" ? "x01" : state.game,
+          starting_score: state.game === "01" ? state.score : 0,
+          marks_per: state.game === "atw" ? state.atwMarks : 0,
+          match_length: state.len,
+          first_thrower_index: state.firstThrower,
+          players: [toPlayer(state.slots[0]), toPlayer(state.slots[1])],
+        }),
+      });
+      if (!resp || !resp.match) throw new Error("Match could not be started");
+      await refreshMatches();
+      renderActive();
+      renderHubActive();
+      location.hash = `#/play/${resp.match.id}`;
+    } catch (err) {
+      toast(err.message || "Match could not be started.");
+    }
   }
 
   /* Game of 9 · A-Z Darts practice routine — full pie, 9 in a row, bull by rounds */
@@ -1624,129 +1651,282 @@
   const g9Seq = (variant) => (variant === "501" ? G9_501.slice() : G9_CRICKET.slice());
   const g9TargetName = (t) => (t === "bull" ? "Bull" : t);
 
-  function makeGame9Game(variant) {
-    const order = variant === "501" ? "501" : "cricket";
-    return {
-      id: `g-${Date.now()}`, kind: "practice", practice: "game9",
-      variant: order, seq: g9Seq(order),
-      idx: 0, streak: 0, best: 0, cleared: 0, darts: 0,
-      visit: [], bullStreak: 0, startedAt: Date.now(),
-    };
+  async function startTargetPractice(target, darts) {
+    try {
+      const resp = await apiJSON("/practice/target", {
+        method: "POST",
+        body: JSON.stringify({ target, darts }),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "target", id: resp.practice_id, startedAt: Date.now(), state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
   }
 
-  function startPractice() {
-    const game = state.practice === "target"
-      ? makeTargetGame($("#target-select").value, state.darts)
-      : state.practice === "checkout"
-        ? makeCheckoutGame(Number($("#checkout-select").value))
-        : makeGame9Game(state.g9variant);
-    launchPractice(game);
+  async function startCheckoutPractice(score) {
+    try {
+      const resp = await apiJSON("/practice/checkout", {
+        method: "POST",
+        body: JSON.stringify({ starting_score: score }),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "checkout", id: resp.practice_id, score, startedAt: Date.now(), visits: 0, state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
   }
 
-  function launchPractice(game) {
-    active.unshift(game);
+  async function startGame9Practice(variant) {
+    try {
+      const resp = await apiJSON("/practice/game9", {
+        method: "POST",
+        body: JSON.stringify({ variant }),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "game9", id: resp.practice_id, startedAt: Date.now(), state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
+  }
+
+  async function startPractice() {
+    if (state.practice === "target") await startTargetPractice($("#target-select").value, state.darts);
+    else if (state.practice === "checkout") await startCheckoutPractice(Number($("#checkout-select").value));
+    else await startGame9Practice(state.g9variant);
+  }
+
+  function launchPractice(entry) {
+    active.unshift(entry);
     repo.activeGames.save(active);
     renderActive();
     renderHubActive();
-    location.hash = `#/play/${game.id}`;
+    location.hash = `#/play/${entry.id}`;
   }
 
-  function startHubPractice() {
-    const game = hubMode === "target"
-      ? makeTargetGame($("#hub-target-select").value, hubDarts)
-      : hubMode === "checkout"
-        ? makeCheckoutGame(Number($("#hub-checkout-select").value))
-        : makeGame9Game(hubG9Variant);
-    launchPractice(game);
+  async function startHubPractice() {
+    if (hubMode === "target") await startTargetPractice($("#hub-target-select").value, hubDarts);
+    else if (hubMode === "checkout") await startCheckoutPractice(Number($("#hub-checkout-select").value));
+    else await startGame9Practice(hubG9Variant);
   }
 
-  /* ---------- play view: practice screens ---------- */
-  function normalizePlay(g) {
-    if (g.kind === "match") { normalizeMatch(g); return; }
-    if (g.practice === "target") {
-      g.darts = g.darts || 20;
-      g.done = g.done || 0;
-      g.hits = g.hits ?? (g.done ? Math.round(g.done * 0.6) : 0);
-      g.streak = g.streak ?? 0;
-      g.best = g.best ?? g.hits;
-      g.current = Array.isArray(g.current) ? g.current : [];
-    } else if (g.practice === "checkout") {
-      g.score = Number(g.score);
-      g.remaining = Number(g.remaining ?? g.score);
-      g.darts = g.darts || 0;
-      g.visits = g.visits || 0;
-      g.current = Array.isArray(g.current) ? g.current : [];
-      g.visitStart = g.visitStart ?? g.remaining;
-    } else {
-      g.variant = g.variant === "501" ? "501" : "cricket";
-      const seq = g9Seq(g.variant);
-      if (!Array.isArray(g.seq) || g.seq.length !== seq.length || g.seq.some((t, i) => t !== seq[i])) g.seq = seq;
-      g.idx = Math.max(0, Math.min(seq.length, Math.floor(Number(g.idx)) || 0));
-      g.streak = Math.max(0, Math.min(9, Math.floor(Number(g.streak)) || 0));
-      g.best = Math.max(g.streak, Math.floor(Number(g.best)) || 0);
-      g.cleared = g.idx;
-      g.darts = Math.max(0, Math.floor(Number(g.darts)) || 0);
-      g.visit = Array.isArray(g.visit) ? g.visit.slice(0, 3).map((v) => (v ? 1 : 0)) : [];
-      g.bullStreak = Math.max(0, Math.min(3, Math.floor(Number(g.bullStreak)) || 0));
+  /* ---------- play view: state shaping ---------- */
+  /* Drill entries keep the backend session state verbatim; matches are
+     shaped from MatchState purely for rendering. Nothing here decides game
+     outcomes — every number comes from the backend. */
+
+  /* Display name of a raw engine segment — mirrors the pad's button labels. */
+  const segLabelOf = (seg) => {
+    if (!seg) return "Miss";
+    switch (seg.type) {
+      case 1: return `D${seg.value}`;
+      case 2: return `T${seg.value}`;
+      case 3: return "Single bull";
+      case 4: return "Double bull";
+      default: return seg.value ? String(seg.value) : "Miss";
     }
-  }
+  };
 
-  function normalizeMatch(g) {
-    if (typeof g.turn !== "number") g.turn = typeof g.firstThrower === "number" ? g.firstThrower : 0;
-    if (typeof g.legFirst !== "number") g.legFirst = g.turn;
-    g.current = Array.isArray(g.current) ? g.current : [];
-    g.history = Array.isArray(g.history) ? g.history : [];
-    /* historical visits carry the player's name, not a setup slot index */
-    g.history.forEach((h) => {
-      if (!h.name && Number.isInteger(h.p) && g.players && g.players[h.p]) {
-        h.name = playerShort(g, h.p);
-      }
-      delete h.p;
+  const dartLabelOf = (rec) => {
+    if (!rec) return "";
+    if (rec.busted || rec.label === "BUST") return segLabelOf(rec.segment);
+    if (rec.label === "UNK" || rec.label === "0") return "Miss";
+    if (rec.label === "25") return "Single bull";
+    if (rec.label === "50") return "Double bull";
+    return rec.label;
+  };
+
+  const chipOf = (rec) => ({ label: dartLabelOf(rec) });
+
+  /* Marks a cricket dart earns, derived from its segment for display. */
+  const cricketMarksOf = (rec) => {
+    const seg = rec && rec.segment;
+    if (!seg) return 0;
+    const v = seg.value;
+    if (v === 25) return seg.type === 4 ? 2 : 1;
+    if (v < 15 || v > 20) return 0;
+    return seg.multiplier || 1;
+  };
+
+  const shortNameOf = (p) =>
+    p ? (p.is_bot ? p.name : String(p.name || "").split(/\s+/)[0]) : "";
+
+  /* Visit rows for the current leg, grouped from each player's dart history.
+     Sorting by (round, player index) restores throw order: player 0's visit
+     always opens a round, so this interleaves the two histories correctly. */
+  function x01HistoryRows(m, g) {
+    const st = m.current_game_state || {};
+    const leg = (m.current_game_index || 0) + 1;
+    const rows = [];
+    (st.players || []).forEach((p, i) => {
+      let chunk = [];
+      let remaining = g.starting;
+      const flush = () => {
+        if (!chunk.length) return;
+        const bust = chunk.some((r) => r.busted);
+        const score = chunk.reduce((s, r) => s + (r.busted ? 0 : r.score || 0), 0);
+        if (!bust) remaining -= score;
+        rows.push({
+          name: g.players[i].short,
+          leg,
+          i,
+          round: chunk[chunk.length - 1].round || 0,
+          darts: chunk.map(dartLabelOf),
+          score,
+          remaining,
+          bust,
+          checkout: !bust && remaining === 0,
+        });
+        chunk = [];
+      };
+      (p.history || []).forEach((r) => {
+        chunk.push(r);
+        if (r.busted || (r.dart_num || 0) >= 3) flush();
+      });
+      flush();
     });
-    if (!Array.isArray(g.legsWon) || g.legsWon.length !== 2) g.legsWon = [0, 0];
-    if (g.game === "atw") {
-      g.marksPer = Number(g.marksPer) === 3 ? 3 : 1;
-      g.progress = Array.isArray(g.progress) && g.progress.length === 2
-        ? g.progress.map((n) => Math.max(0, Math.min(21, Math.floor(Number(n)) || 0)))
-        : [0, 0];
-      g.atwMarks = Array.isArray(g.atwMarks) && g.atwMarks.length === 2
-        ? g.atwMarks.map((n) => Math.max(0, Math.min(g.marksPer - 1, Math.floor(Number(n)) || 0)))
-        : [0, 0];
-      g.stats = Array.isArray(g.stats) && g.stats.length === 2
-        ? g.stats.map((s) => ({
-          hits: Math.max(0, Math.floor(Number(s && s.hits) || 0)),
-          darts: Math.max(0, Math.floor(Number(s && s.darts) || 0)),
-        }))
-        : [{ hits: 0, darts: 0 }, { hits: 0, darts: 0 }];
-      return;
+    rows.sort((a, b) => a.round - b.round || a.i - b.i);
+    return rows;
+  }
+
+  function cricketHistoryRows(m, g) {
+    const st = m.current_game_state || {};
+    const leg = (m.current_game_index || 0) + 1;
+    const rows = [];
+    (st.players || []).forEach((p, i) => {
+      let chunk = [];
+      let points = 0;
+      const flush = () => {
+        if (!chunk.length) return;
+        const marks = chunk.reduce((s, r) => s + cricketMarksOf(r), 0);
+        const pts = chunk.reduce((s, r) => s + (r.extra_score || 0), 0);
+        points += pts;
+        rows.push({
+          name: g.players[i].short,
+          leg,
+          i,
+          round: chunk[chunk.length - 1].round || 0,
+          darts: chunk.map(dartLabelOf),
+          marks,
+          pts,
+          points,
+        });
+        chunk = [];
+      };
+      (p.history || []).forEach((r) => {
+        chunk.push(r);
+        if ((r.dart_num || 0) >= 3) flush();
+      });
+      flush();
+    });
+    rows.sort((a, b) => a.round - b.round || a.i - b.i);
+    return rows;
+  }
+
+  /* ATW visits are committed by the engine, so they arrive ready-made —
+     earlier legs ride along on the match, the live leg on the game state. */
+  function atwHistoryRows(m, g) {
+    const st = m.current_game_state || {};
+    const visits = [...(m.atw_visits || []), ...(st.visits || [])];
+    return visits.map((v) => ({
+      name: (g.players[v.player] && g.players[v.player].short) || "",
+      leg: v.leg || 1,
+      darts: (v.labels || []).map((l) => dartLabelOf({ label: l })),
+      hits: v.hits || 0,
+      marks: v.marks || 0,
+      step: v.step || 0,
+      done: !!v.done,
+    }));
+  }
+
+  /* Shape a backend MatchState into the render view. Purely presentational:
+     every score, mark, and visit comes straight from the backend state. */
+  function matchView(m) {
+    const g = {
+      kind: "match",
+      id: m.id,
+      game: m.type,
+      len: m.total_games || 1,
+      starting: m.starting_score || 0,
+      marksPer: (m.current_game_state && m.current_game_state.marks_per) || 1,
+      status: m.status || "active",
+      startedAt: Date.parse(m.created_at) || Date.now(),
+      legsWon: (m.players || []).map((p) => (m.game_scores || {})[p.id] || 0),
+    };
+    g.players = (m.players || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      isBot: !!p.is_bot,
+      kind: p.is_bot ? "ai" : "known",
+      short: shortNameOf(p),
+    }));
+    const st = m.current_game_state || {};
+    g.turn = st.current_player || 0;
+    const statsOf = (pid) => (st.stats || {})[pid] || {};
+    const turnDarts = () => ((st.players || [])[g.turn] || {}).turn_darts || [];
+
+    if (m.type === "cricket") {
+      g.points = (st.players || []).map((p) => p.score || 0);
+      g.marks = (st.players || []).map((p) => {
+        const o = emptyMarks();
+        CRICKET_KEYS.forEach((k) => {
+          const n = p.marks ? Number(p.marks[k === "b" ? "25" : k]) || 0 : 0;
+          if (n > 0) o[k] = n;
+        });
+        return o;
+      });
+      g.mprs = (st.players || []).map((p) =>
+        Array.isArray(p.mpr) && p.mpr.length ? Number(p.mpr[p.mpr.length - 1]) : 0);
+      g.stats = (st.players || []).map((p) => ({ marks: 0, darts: statsOf(p.id).throw_count || 0 }));
+      g.current = turnDarts().map(chipOf);
+      g.history = cricketHistoryRows(m, g);
+    } else if (m.type === "atw") {
+      g.progress = (st.players || []).map((p) => p.progress || 0);
+      g.atwMarks = (st.players || []).map((p) => p.marks || 0);
+      g.stats = (st.players || []).map((p) => ({ hits: p.hits || 0, darts: statsOf(p.id).throw_count || 0 }));
+      g.current = turnDarts().map(chipOf);
+      g.history = atwHistoryRows(m, g);
+    } else {
+      g.scores = (st.players || []).map((p) => p.score || 0);
+      g.stats = (st.players || []).map((p) => ({
+        scored: statsOf(p.id).total_score || 0,
+        darts: statsOf(p.id).throw_count || 0,
+      }));
+      g.current = turnDarts().map(chipOf);
+      g.history = x01HistoryRows(m, g);
+      g.advice = st.advice || null;
     }
-    if (g.game === "cricket") {
-      g.points = Array.isArray(g.points) && g.points.length === 2
-        ? g.points.map((n) => Number(n) || 0) : [0, 0];
-      g.marks = Array.isArray(g.marks) && g.marks.length === 2
-        ? g.marks.map((m) => {
-          const o = emptyMarks();
-          CRICKET_KEYS.forEach((k) => {
-            const n = m ? Number(m[k]) : 0;
-            if (n > 0) o[k] = Math.floor(n);
-          });
-          return o;
-        })
-        : [emptyMarks(), emptyMarks()];
-      g.stats = Array.isArray(g.stats) && g.stats.length === 2
-        ? g.stats.map((s) => ({
-          marks: Number(s && s.marks) > 0 ? Math.floor(Number(s.marks)) : 0,
-          darts: Number(s && s.darts) > 0 ? Math.floor(Number(s.darts)) : 0,
-        }))
-        : [{ marks: 0, darts: 0 }, { marks: 0, darts: 0 }];
-      g.visitStart = g.points[g.turn];
-      return;
+
+    /* While a bot visit replays, show its darts instead of the live visit. */
+    if (aiPlay && aiPlay.groups.length) {
+      const grp = aiPlay.groups[aiPlay.gi];
+      if (grp) {
+        g.turn = grp.player;
+        g.current = grp.darts.slice(0, aiPlay.shown).map((d) => ({ label: dartLabelOf({ label: d.segment }) }));
+      }
     }
-    g.starting = Number(g.starting) || 501;
-    if (!Array.isArray(g.scores) || g.scores.length !== 2) g.scores = [g.starting, g.starting];
-    if (typeof g.visitStart !== "number") g.visitStart = g.scores[g.turn];
-    if (!Array.isArray(g.stats) || g.stats.length !== 2) g.stats = [{ scored: 0, darts: 0 }, { scored: 0, darts: 0 }];
-    g.stats.forEach((s) => { s.scored = s.scored || 0; s.darts = s.darts || 0; });
+    return g;
+  }
+
+  /* Shape a drill registry entry into the render view. */
+  function drillView(entry) {
+    const s = entry.state || {};
+    if (entry.practice === "checkout") {
+      const p = (s.players || [])[0] || {};
+      return {
+        kind: "practice", practice: "checkout", id: entry.id, startedAt: entry.startedAt, entry,
+        score: entry.score,
+        remaining: p.score != null ? p.score : entry.score,
+        darts: (p.history || []).length + (p.turn_darts || []).length,
+        visits: entry.visits || 0,
+        current: (p.turn_darts || []).map(chipOf),
+        advice: s.advice || null,
+      };
+    }
+    return Object.assign({}, s, {
+      kind: "practice", practice: entry.practice, id: entry.id,
+      startedAt: entry.startedAt, entry,
+    });
   }
 
   const playTitle = (g) =>
@@ -1754,7 +1934,12 @@
       : g.practice === "checkout" ? `Checkout practice · ${g.score}`
         : `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`;
 
-  const currentPlay = () => (playId ? active.find((x) => x.id === playId) : null);
+  const currentPlay = () => {
+    if (!playId) return null;
+    if (playMatch) return matchView(playMatch);
+    const entry = active.find((x) => x.id === playId);
+    return entry ? drillView(entry) : null;
+  };
 
   function targetHtml(g) {
     const pct = g.darts ? Math.min(100, Math.round((g.done / g.darts) * 100)) : 0;
@@ -1823,8 +2008,15 @@
       </section>`;
   }
 
+  /* Checkout route text comes from the engine's advice on the game state. */
+  const routeTextOf = (advice) => {
+    const routes = advice && Array.isArray(advice.routes) ? advice.routes : [];
+    if (!routes.length || !Array.isArray(routes[0].darts) || !routes[0].darts.length) return "";
+    return routes[0].darts.map((d) => (d === "DB" ? "Double bull" : d)).join(" · ");
+  };
+
   function checkoutHtml(g) {
-    const route = routeForScore(g.remaining);
+    const route = routeTextOf(g.advice);
     const full = g.current.length >= 3;
     const idx = full ? "Visit complete" : `Dart ${g.current.length + 1} of 3`;
     const chips = [0, 1, 2].map((i) => {
@@ -1927,15 +2119,9 @@
   /* ---------- match play: scoreboard, history ---------- */
   const CRICKET_KEYS = ["20", "19", "18", "17", "16", "15", "b"];
   const emptyMarks = () => ({ "20": 0, "19": 0, "18": 0, "17": 0, "16": 0, "15": 0, b: 0 });
-  const playerShort = (g, i) => (g.players[i] && (g.players[i].short || g.players[i].name)) || "";
-  const historyName = (g, h) => h.name
-    || (Number.isInteger(h.p) && g.players[h.p] ? playerShort(g, h.p) : "");
+  const historyName = (g, h) => h.name || "";
   const cricketClosedCount = (g, i) => CRICKET_KEYS.filter((k) => g.marks[i][k] >= 3).length;
-  const cricketRounds = (g, i) => g.history.filter((h) => historyName(g, h) === playerShort(g, i)).length;
-  const mprStr = (g, i) => {
-    const rounds = cricketRounds(g, i);
-    return (rounds ? g.stats[i].marks / rounds : 0).toFixed(2);
-  };
+  const mprStr = (g, i) => (Number(g.mprs && g.mprs[i]) || 0).toFixed(2);
 
   const atwStepLabel = (s) => (s >= 21 ? "Done" : s === 20 ? "Bull" : String(s + 1));
   const atwHitPct = (g, i) => (g.stats[i].darts ? Math.round((g.stats[i].hits / g.stats[i].darts) * 100) : 0);
@@ -1944,18 +2130,6 @@
     : g.marksPer === 3
       ? `${atwStepLabel(g.progress[i])} · ${g.atwMarks[i] || 0}/3`
       : atwStepLabel(g.progress[i]));
-
-  /* dart → cricket target + marks, derived from the button label */
-  function cricketDart(label) {
-    if (label === "Single bull") return { key: "b", marks: 1, val: 25 };
-    if (label === "Double bull") return { key: "b", marks: 2, val: 25 };
-    let m = /^T(\d+)$/.exec(label);
-    if (!m) m = /^D(\d+)$/.exec(label) || /^(\d+)$/.exec(label);
-    const n = m ? Number(m[1]) : 0;
-    if (n < 15 || n > 20) return { key: null, marks: 0, val: 0 };
-    const marks = label[0] === "T" ? 3 : label[0] === "D" ? 2 : 1;
-    return { key: String(n), marks, val: n };
-  }
 
   const matchTitle = (g) =>
     g.game === "cricket"
@@ -1974,7 +2148,7 @@
     const sub = cricket
       ? `Closed ${cricketClosedCount(g, i)}/7`
       : atw ? `Next: ${atwNextLabel(g, i)}`
-        : turn ? `Aim: ${esc(routeForScore(g.scores[i]))}` : "";
+        : turn && routeTextOf(g.advice) ? `Aim: ${esc(routeTextOf(g.advice))}` : "";
     const foot2 = cricket
       ? `<span><b>${mprStr(g, i)}</b> MPR</span>`
       : atw
@@ -2068,7 +2242,13 @@
   function inputHtml(g, hint) {
     const p = g.players[g.turn];
     const name = p.short || p.name;
-    if (p.kind === "ai") {
+    if (g.status === "completed") {
+      return `
+      <div class="aiwait" role="status">
+        <span><strong style="color:var(--text-strong)">Match complete.</strong></span>
+      </div>`;
+    }
+    if (p.kind === "ai" || aiPlay) {
       return `
       <div class="aiwait" role="status">
         <span class="aiwait__dot" aria-hidden="true"></span>
@@ -2206,7 +2386,6 @@
   function renderPlay() {
     const g = currentPlay();
     if (!g) return;
-    normalizePlay(g);
     const isMatch = g.kind === "match";
     $("#play-title").textContent = isMatch ? matchTitle(g) : playTitle(g);
     $("[data-play-finish]").hidden = isMatch;
@@ -2238,191 +2417,76 @@
               : `Game of 9. Target ${g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)])}, ${g.idx} of ${g.seq.length} cleared. ${g.seq[g.idx] === "bull" ? `${g.bullStreak} of 3 scoring rounds in a row.` : `${g.streak} of 9 hits in a row.`}`;
   }
 
-  function recordTarget(g, hit) {
-    if (g.done >= g.darts) return;
-    if (g.current.length >= 3) g.current = [];
-    g.done += 1;
-    g.current.push(hit ? 1 : 0);
-    if (hit) {
-      g.hits += 1;
-      g.streak += 1;
-      if (g.streak > g.best) g.best = g.streak;
-    } else {
-      g.streak = 0;
-    }
-    playMsg = g.current.length >= 3 ? "Visit complete — next dart opens a new visit." : "";
-    repo.activeGames.save(active);
-    if (g.done >= g.darts) { finishSession(g); return; }
-    renderPlay();
-  }
+  /* ---------- practice drills: every dart is a backend decision ---------- */
+  const drillFinished = (entry, resp) =>
+    entry.practice === "checkout" ? resp.result === "checkout" : !!resp.state.finished;
 
-  function recordGame9(g, hit) {
-    if (g.idx >= g.seq.length) return;
-    if (g.visit.length >= 3) g.visit = [];
-    const target = g.seq[g.idx];
-    g.darts += 1;
-    g.visit.push(hit ? 1 : 0);
-    let justFinished = false;
-
-    if (target === "bull") {
-      if (g.visit.length >= 3) {
-        const bulls = g.visit.reduce((n, v) => n + v, 0);
-        g.bullStreak = bulls > 0 ? g.bullStreak + 1 : 0;
-        if (g.bullStreak >= 3) {
-          g.idx += 1;
-          g.cleared = g.idx;
-          g.bullStreak = 0;
-          g.visit = [];
-          playMsg = g.idx >= g.seq.length ? "" : "Bull cleared — next target.";
-          justFinished = g.idx >= g.seq.length;
-        } else {
-          playMsg = bulls > 0
-            ? `Round banked — ${g.bullStreak} of 3 in a row.`
-            : "No bull that round — restart the 3-round count.";
-        }
-      } else {
-        playMsg = hit ? "Bull — the round is alive." : "";
-      }
-    } else if (hit) {
-      g.streak += 1;
-      if (g.streak > g.best) g.best = g.streak;
-      if (g.streak >= 9) {
-        const name = g9TargetName(target);
-        g.idx += 1;
-        g.cleared = g.idx;
-        g.streak = 0;
-        g.visit = [];
-        playMsg = g.idx >= g.seq.length ? "" : `${name} cleared — next up ${g9TargetName(g.seq[g.idx])}.`;
-        justFinished = g.idx >= g.seq.length;
-      } else {
-        playMsg = `Hit — ${g.streak} of 9 in a row.`;
-      }
-    } else {
-      g.streak = 0;
-      playMsg = `Miss — ${g9TargetName(target)} count back to zero.`;
-    }
-
-    repo.activeGames.save(active);
-    if (justFinished) { finishSession(g); return; }
-    renderPlay();
-  }
-
-  function enterDart(g, v, label, dbl) {
-    if (g.current.length >= 3) { g.current = []; g.visitStart = g.remaining; g.visits += 1; }
-    g.darts += 1;
-    g.current.push({ v, label });
-    const start = g.visitStart;
-    const next = g.remaining - v;
-    if (next < 0 || next === 1 || (next === 0 && !dbl)) {
-      g.remaining = start;
-      g.current = [];
-      g.visits += 1;
-      g.visitStart = g.remaining;
-      playMsg =
-        next === 0
-          ? `Bust — you must finish on a double. Score restored to ${start}.`
-          : next === 1
-            ? `Bust — you can't leave 1. Score restored to ${start}.`
-            : `Bust — that goes below zero. Score restored to ${start}.`;
-    } else if (next === 0) {
-      g.remaining = 0;
-      playMsg = "";
-      repo.activeGames.save(active);
-      finishSession(g);
-      return;
-    } else {
-      g.remaining = next;
-      playMsg = g.current.length >= 3 ? "Visit over — three darts thrown. Next dart starts a new visit." : "";
-    }
-    repo.activeGames.save(active);
-    renderPlay();
-  }
-
-  /* ---------- match play: 01 scoring, legs, AI ---------- */
-  const AI_SKILL = {
-    beginner: { miss: 0.34, t20: 0.03, t19: 0.02, dbl: 0.16 },
-    casual: { miss: 0.22, t20: 0.08, t19: 0.05, dbl: 0.34 },
-    steady: { miss: 0.12, t20: 0.18, t19: 0.10, dbl: 0.55 },
-    sharp: { miss: 0.07, t20: 0.30, t19: 0.15, dbl: 0.72 },
-    expert: { miss: 0.04, t20: 0.42, t19: 0.18, dbl: 0.88 },
+  const checkoutBustMessage = (resp) => {
+    if (resp.result !== "bust") return "";
+    const err = String(resp.error || "");
+    const head = /must checkout on a double/.test(err) ? "Bust — you must finish on a double."
+      : /leaves 1\b/.test(err) ? "Bust — you can't leave 1."
+        : "Bust — that goes below zero.";
+    const p = ((resp.state || {}).players || [])[0] || {};
+    return `${head} Score restored to ${p.score != null ? p.score : resp.starting_score}.`;
   };
 
-  function aiThrowDart(view) {
-    const sk = AI_SKILL[view.difficulty] || AI_SKILL.steady;
-    const rem = view.scores[view.turn];
-    const rnd = Math.random();
-
-    /* on a clean finish — go for the double */
-    if (rem % 2 === 0 && rem >= 2 && rem <= 40) {
-      if (rnd < sk.dbl) return { v: rem, label: `D${rem / 2}`, dbl: true };
-      if (rnd < sk.dbl + 0.4 && rem / 2 <= 20 && rem / 2 >= 1) return { v: rem / 2, label: `${rem / 2}`, dbl: false };
-      return { v: 0, label: "Miss", dbl: false };
+  async function drillThrow(entry, body, opts = {}) {
+    try {
+      const resp = await apiJSON(`/practice/${entry.practice}/${encodeURIComponent(entry.id)}/throw`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      if (!resp || !resp.state) throw new Error("The server did not answer");
+      entry.state = resp.state;
+      if (entry.practice === "checkout") {
+        /* the backend auto-ends the turn on the third dart, a bust, or a
+           checkout, so visit completion is known from the pre-throw state */
+        playMsg = checkoutBustMessage(resp)
+          || (opts.visitDone && resp.result === "continue"
+            ? "Visit over — three darts thrown. Next dart starts a new visit."
+            : resp.state.message || "");
+      } else {
+        playMsg = resp.state.message || "";
+      }
+      repo.activeGames.save(active);
+      if (playId !== entry.id) return resp;
+      if (drillFinished(entry, resp)) { finishSession(drillView(entry)); return resp; }
+      renderPlay();
+      return resp;
+    } catch (err) {
+      if (playId !== entry.id) return null;
+      if (/HTTP 404/.test(String(err.message))) {
+        active = active.filter((x) => x.id !== entry.id);
+        repo.activeGames.save(active);
+        renderActive();
+        renderHubActive();
+        toast("That practice session is no longer on the server.");
+        backFromPlay();
+        return null;
+      }
+      playMsg = err.message;
+      renderPlay();
+      return null;
     }
-    if (rem === 50) {
-      if (rnd < sk.dbl) return { v: 50, label: "Double bull", dbl: true };
-      return { v: 20, label: "20", dbl: false };
-    }
-
-    /* scoring visit — never throw past the score */
-    if (rnd < sk.miss) return { v: 0, label: "Miss", dbl: false };
-    if (rnd < sk.miss + sk.t20 && rem >= 62) return { v: 60, label: "T20", dbl: false };
-    if (rnd < sk.miss + sk.t20 + sk.t19 && rem >= 59) return { v: 57, label: "T19", dbl: false };
-    const hi = Math.min(20, Math.max(1, rem - 2));
-    let s = 10 + Math.floor(Math.random() * Math.max(1, hi - 9));
-    if (s > hi) s = hi;
-    if (rem - s === 1) s = Math.max(1, s - 1);
-    return { v: s, label: `${s}`, dbl: false };
   }
 
-  /* cricket target ladder: danger → own open → scoring, all 20→15 with bull last */
-  function aiThrowCricket(view) {
-    const sk = AI_SKILL[view.difficulty] || AI_SKILL.steady;
-    const t = view.turn, o = 1 - t;
-    const closed = (i, k) => view.marks[i][k] >= 3;
-    let target = CRICKET_KEYS.find((k) => closed(o, k) && !closed(t, k))
-      || CRICKET_KEYS.find((k) => !closed(t, k))
-      || CRICKET_KEYS.find((k) => !closed(o, k))
-      || "20";
-
-    if (Math.random() < sk.miss) return { v: 0, label: "Miss", dbl: false };
-    if (target === "b") {
-      const r = Math.random();
-      if (r < sk.dbl) return { v: 50, label: "Double bull", dbl: true };
-      if (r < sk.dbl + 0.5) return { v: 25, label: "Single bull", dbl: false };
-      return { v: 0, label: "Miss", dbl: false };
+  /* Busts and completed visits both advance the visit counter; the backend
+     has already closed the visit server-side by the time we hear back. */
+  async function checkoutThrow(entry, segment) {
+    const p = ((entry.state || {}).players || [])[0] || {};
+    const visitDone = (p.turn_darts || []).length === 2;
+    const resp = await drillThrow(entry, { segment }, { visitDone });
+    if (!resp) return;
+    if (resp.result === "bust" || (visitDone && resp.result === "continue")) {
+      entry.visits = (entry.visits || 0) + 1;
+      repo.activeGames.save(active);
     }
-    const n = Number(target);
-    const r = Math.random();
-    if (r < sk.t20) return { v: n * 3, label: `T${n}`, dbl: false };
-    if (r < sk.t20 + sk.t19) return { v: n * 2, label: `D${n}`, dbl: true };
-    return { v: n, label: `${n}`, dbl: false };
   }
 
-  const ATW_HIT = { beginner: 0.32, casual: 0.46, steady: 0.6, sharp: 0.72, expert: 0.84 };
-
-  /* aims at the required number for each step, bull last */
-  function aiThrowAtw(view) {
-    const sk = AI_SKILL[view.difficulty] || AI_SKILL.steady;
-    const chance = ATW_HIT[view.difficulty] ?? 0.6;
-    if (Math.random() >= chance) return { v: 0, label: "Miss", dbl: false };
-    const s = view.progress[view.turn];
-    const marksMode = Number(view.marksPer) === 3;
-    if (s >= 20) {
-      if (marksMode) return { v: 50, label: "Double bull", dbl: true };
-      if (Math.random() < sk.dbl * 0.5) return { v: 50, label: "Double bull", dbl: true };
-      return { v: 25, label: "Single bull", dbl: false };
-    }
-    const n = s + 1;
-    if (marksMode) return { v: n * 3, label: `T${n}`, dbl: false };
-    return { v: n, label: `${n}`, dbl: false };
-  }
-
-  /* ---------- opponent providers ---------- */
-  /* "local" runs the bundled engine. "backend" POSTs the opponent view to
-     OPPONENT_ENDPOINT and expects { v, label, dbl } back; the local engine
-     stays available as an offline fallback. Set the window flags to switch. */
-  const OPPONENT_PROVIDER = window.DARTS_OPPONENT_PROVIDER || "local";
-  const OPPONENT_ENDPOINT = window.DARTS_OPPONENT_ENDPOINT || "/api/opponent/throw";
+  /* ---------- opponent roster ---------- */
+  /* Bots throw on the backend (end-turn auto-play); the frontend only lists
+     the roster for the setup slots. */
   const OPPONENT_LIST_ENDPOINT = window.DARTS_OPPONENTS_ENDPOINT || "/api/opponents";
 
   function normalizeOpponent(raw) {
@@ -2430,385 +2494,256 @@
     const id = raw.id.trim();
     const label = raw.label.trim();
     if (!id || !label) return null;
-    const difficulty = typeof raw.difficulty === "string" && AI_SKILL[raw.difficulty] ? raw.difficulty : "steady";
+    const difficulty = typeof raw.difficulty === "string" && DIFFICULTIES.some((d) => d.id === raw.difficulty)
+      ? raw.difficulty : "steady";
     const rank = Number.isFinite(raw.rank) ? Math.max(1, Math.min(5, Math.round(raw.rank))) : 3;
     const desc = typeof raw.desc === "string" && raw.desc.trim() ? raw.desc.trim() : "Custom opponent";
     return { id, label, rank, desc, difficulty };
   }
 
-  function opponentView(g) {
-    const view = {
-      game: g.game, turn: g.turn,
-      difficulty: g.players[g.turn].difficulty || "steady",
-      opponent: g.players[g.turn].opponent || g.players[g.turn].difficulty || "steady",
-    };
-    if (g.game === "cricket") {
-      view.points = g.points.slice();
-      view.marks = g.marks.map((m) => ({ ...m }));
-    } else if (g.game === "atw") {
-      view.progress = g.progress.slice();
-      view.atwMarks = Array.isArray(g.atwMarks) ? g.atwMarks.slice() : [0, 0];
-      view.marksPer = Number(g.marksPer) === 3 ? 3 : 1;
-    } else {
-      view.scores = g.scores.slice();
-      view.starting = g.starting;
+  const opponent = {
+    async listOpponents() {
+      const res = await fetch(OPPONENT_LIST_ENDPOINT, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(`Opponent roster failed (${res.status})`);
+      const payload = await res.json();
+      const rows = Array.isArray(payload) ? payload : payload && Array.isArray(payload.opponents) ? payload.opponents : [];
+      const list = rows.map(normalizeOpponent).filter(Boolean);
+      if (!list.length) throw new Error("Opponent roster was empty");
+      return list;
+    },
+  };
+
+  /* ---------- match play: backend protocol ---------- */
+  /* The backend owns every decision: throws are POSTed one dart at a time,
+     end-turn commits the visit and auto-plays bot turns, and legs/matches
+     advance server-side. The frontend only renders the responses. */
+  const currentIsBot = (m) => {
+    const st = m && m.current_game_state;
+    const p = st && (st.players || [])[st.current_player || 0];
+    return !!(p && p.is_bot);
+  };
+
+  const throwerName = (m) => {
+    const st = m && m.current_game_state;
+    const p = st && (st.players || [])[st.current_player || 0];
+    return shortNameOf(p);
+  };
+
+  function bustMessage(errText, m) {
+    const st = (m && m.current_game_state) || {};
+    const players = st.players || [];
+    const idx = players.length ? (((st.current_player || 0) - 1 + players.length) % players.length) : 0;
+    const busted = players[idx];
+    const next = players[st.current_player || 0];
+    const err = String(errText || "");
+    const head = /must checkout on a double/.test(err) ? "Bust — you must finish on a double."
+      : /leaves 1\b/.test(err) ? "Bust — you can't leave 1."
+        : "Bust — that goes below zero.";
+    return `${head} ${shortNameOf(busted)} restored to ${(busted || {}).score || 0}. ${shortNameOf(next)} to throw.`;
+  }
+
+  /* Summary line for a committed human visit, built from the dart list the
+     backend just returned (before end-turn clears it). */
+  function visitSummaryOf(m) {
+    const st = m.current_game_state || {};
+    const p = (st.players || [])[st.current_player || 0] || {};
+    const darts = p.turn_darts || [];
+    if (m.type === "cricket") {
+      const marks = darts.reduce((s, r) => s + cricketMarksOf(r), 0);
+      const pts = darts.reduce((s, r) => s + (r.extra_score || 0), 0);
+      return `Visit: ${marks} mark${marks === 1 ? "" : "s"}, ${pts ? `+${pts} points` : "no points"}.`;
     }
-    return view;
+    if (m.type === "atw") {
+      const marks = darts.reduce((s, r) => s + (r.extra_score || 0), 0);
+      return (st.marks_per || 1) === 3
+        ? `Visit: ${marks} mark${marks === 1 ? "" : "s"}.`
+        : `Visit: ${p.turn_hits || 0} hit${(p.turn_hits || 0) === 1 ? "" : "s"}.`;
+    }
+    return `Visit: ${darts.reduce((s, r) => s + (r.score || 0), 0)}.`;
   }
 
-  function createLocalOpponentProvider() {
-    return {
-      async choose(view) {
-        if (view.game === "cricket") return aiThrowCricket(view);
-        if (view.game === "atw") return aiThrowAtw(view);
-        return aiThrowDart(view);
-      },
-      async listOpponents() {
-        return LOCAL_OPPONENTS.map((o) => ({ ...o }));
-      },
-    };
+  async function throwMatchSegment(segment) {
+    const id = playId;
+    playMsg = "";
+    let resp;
+    try {
+      resp = await apiJSON(`/matches/${encodeURIComponent(id)}/throw`, {
+        method: "POST",
+        body: JSON.stringify({ segment }),
+      });
+    } catch (err) {
+      if (playId === id) { playMsg = err.message; renderPlay(); }
+      return;
+    }
+    if (playId !== id || !resp || !resp.match) return;
+
+    const m = resp.match;
+    if (resp.error) {
+      /* X01 bust: the backend already reverted the visit and ended the turn. */
+      await handleMatchResponse(id, resp);
+      return;
+    }
+    if (m.status !== "completed") {
+      const st = m.current_game_state || {};
+      const p = (st.players || [])[st.current_player || 0];
+      if (p && (p.turn_darts || []).length >= 3) {
+        playMatch = m;
+        playGameIndex = m.current_game_index || 0;
+        pendingVisitMsg = visitSummaryOf(m);
+        renderPlay();
+        await endMatchTurn();
+        return;
+      }
+    }
+    await handleMatchResponse(id, resp);
   }
 
-  function createBackendOpponentProvider(endpoint, listEndpoint) {
-    return {
-      async listOpponents() {
-        const res = await fetch(listEndpoint, { headers: { Accept: "application/json" } });
-        if (!res.ok) throw new Error(`Opponent roster failed (${res.status})`);
-        const payload = await res.json();
-        const rows = Array.isArray(payload) ? payload : payload && Array.isArray(payload.opponents) ? payload.opponents : [];
-        const list = rows.map(normalizeOpponent).filter(Boolean);
-        if (!list.length) throw new Error("Opponent roster was empty");
-        return list;
-      },
-      async choose(view) {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(view),
-        });
-        if (!res.ok) throw new Error(`Opponent provider failed (${res.status})`);
-        const dart = await res.json();
-        if (!dart || typeof dart.v !== "number" || typeof dart.label !== "string") {
-          throw new Error("Opponent provider returned an invalid dart");
+  async function endMatchTurn(depth = 0) {
+    const id = playId;
+    try {
+      const resp = await apiJSON(`/matches/${encodeURIComponent(id)}/end-turn`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      await handleMatchResponse(id, resp, depth);
+    } catch (err) {
+      if (playId === id) { playMsg = err.message; renderPlay(); }
+    }
+  }
+
+  async function handleMatchResponse(id, resp, depth = 0) {
+    if (playId !== id || !resp || !resp.match) return;
+    const m = resp.match;
+    const legChanged = (m.current_game_index || 0) !== playGameIndex;
+    playMatch = m;
+    playGameIndex = m.current_game_index || 0;
+
+    if (m.status === "completed") {
+      renderPlay();
+      finishMatch(m);
+      return;
+    }
+    if (resp.error) playMsg = bustMessage(resp.error, m);
+    else if (legChanged) playMsg = `Leg ${(m.current_game_index || 0) + 1} — ${throwerName(m)} throws first.`;
+    else if (pendingVisitMsg) {
+      playMsg = `${pendingVisitMsg} ${throwerName(m)} to throw.`;
+      pendingVisitMsg = "";
+    }
+
+    if (currentIsBot(m)) {
+      const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
+      if (turns.length) { startAiReplay(m, turns); return; }
+      renderPlay();
+      /* Bot on throw with nothing played yet (leg opened on a bot, or a bust
+         left the bot on turn): end-turn makes the backend play it. */
+      if (depth < 8) await endMatchTurn(depth + 1);
+      return;
+    }
+    renderPlay();
+  }
+
+  /* Bot visits arrive as finished dart lists. Replay them one dart at a time
+     so the visit fills in the way it always did — presentation only; the
+     backend has already decided everything. */
+  function startAiReplay(m, turns) {
+    const groups = [];
+    for (const t of turns) {
+      const last = groups[groups.length - 1];
+      if (last && last.playerId === t.player_id) last.darts.push(t);
+      else groups.push({ playerId: t.player_id, name: t.name, darts: [t] });
+    }
+    const players = (m.current_game_state || {}).players || [];
+    groups.forEach((grp) => {
+      grp.player = Math.max(0, players.findIndex((p) => p.id === grp.playerId));
+    });
+    aiPlay = { groups, gi: 0, shown: 0, legIndex: m.current_game_index || 0 };
+    renderPlay();
+    aiTimer = setInterval(() => {
+      if (!aiPlay) { clearInterval(aiTimer); return; }
+      aiPlay.shown += 1;
+      const grp = aiPlay.groups[aiPlay.gi];
+      if (aiPlay.shown >= (grp ? grp.darts.length : 0)) {
+        if (aiPlay.gi + 1 < aiPlay.groups.length) {
+          aiPlay.gi += 1;
+          aiPlay.shown = 0;
+        } else {
+          finishAiReplay();
+          return;
         }
-        return { v: dart.v, label: dart.label, dbl: Boolean(dart.dbl) };
-      },
-    };
-  }
-
-  function createOpponentProvider(mode, endpoint, listEndpoint) {
-    const local = createLocalOpponentProvider();
-    if (mode !== "backend") return local;
-    const remote = createBackendOpponentProvider(endpoint, listEndpoint);
-    return {
-      async choose(view) {
-        try { return await remote.choose(view); }
-        catch { return local.choose(view); }
-      },
-      async listOpponents() {
-        try { return await remote.listOpponents(); }
-        catch { return local.listOpponents(); }
-      },
-    };
-  }
-
-  const opponent = createOpponentProvider(OPPONENT_PROVIDER, OPPONENT_ENDPOINT, OPPONENT_LIST_ENDPOINT);
-
-  function maybeAiThrow(g) {
-    clearTimeout(aiTimer);
-    if (!g || g.kind !== "match" || (g.game !== "01" && g.game !== "cricket" && g.game !== "atw")) return;
-    if (playId !== g.id) return;
-    if (g.players[g.turn].kind !== "ai") return;
-    aiTimer = setTimeout(async () => {
-      if (playId !== g.id) return;
-      const cur = currentPlay();
-      if (!cur || cur.kind !== "match" || cur.players[cur.turn].kind !== "ai") return;
-      playMsg = "AI opponent is thinking…";
-      const view = opponentView(cur);
-      const dart = await opponent.choose(view).catch(() => createLocalOpponentProvider().choose(view));
-      /* discard a late answer if the view closed or the turn changed meanwhile */
-      if (playId !== g.id || currentPlay() !== cur || cur.players[cur.turn].kind !== "ai") return;
-      if (cur.game === "cricket") enterCricketDart(cur, dart.v, dart.label, dart.dbl);
-      else if (cur.game === "atw") enterAtwDart(cur, dart.v, dart.label, dart.dbl);
-      else enterMatchDart(cur, dart.v, dart.label, dart.dbl);
-    }, 850);
-  }
-
-  function commitMatchVisit(g, p, info) {
-    g.history.push({
-      name: playerShort(g, p),
-      leg: g.legsWon[0] + g.legsWon[1] + 1,
-      darts: g.current.map((d) => d.label),
-      score: info.score,
-      remaining: info.remaining,
-      bust: info.bust,
-      checkout: info.checkout,
-    });
-    g.current = [];
-    g.visitStart = g.scores[p];
-  }
-
-  function passTurn(g) { g.turn = 1 - g.turn; }
-
-  function commitCricketVisit(g, p) {
-    const marks = g.current.reduce((s, d) => s + (d.marks || 0), 0);
-    const pts = g.current.reduce((s, d) => s + (d.pts || 0), 0);
-    g.history.push({
-      name: playerShort(g, p),
-      leg: g.legsWon[0] + g.legsWon[1] + 1,
-      darts: g.current.map((d) => d.label),
-      marks, pts,
-      points: g.points[p],
-    });
-    g.current = [];
-    g.visitStart = g.points[p];
-    return { marks, pts };
-  }
-
-  /* null → keep playing · "tie" → replay the leg · number → that player wins the leg */
-  function cricketLegResult(g) {
-    const closed = (i) => CRICKET_KEYS.every((k) => g.marks[i][k] >= 3);
-    const c0 = closed(0), c1 = closed(1);
-    if (c0 && g.points[0] > g.points[1]) return 0;
-    if (c1 && g.points[1] > g.points[0]) return 1;
-    if (c0 && c1 && g.points[0] === g.points[1]) return "tie";
-    return null;
-  }
-
-  function cricketTieReplay(g) {
-    g.points = [0, 0];
-    g.marks = [emptyMarks(), emptyMarks()];
-    g.current = [];
-    g.turn = g.legFirst;
-    g.visitStart = 0;
-    playMsg = "Tied leg — both players closed out level. The leg is replayed.";
-    repo.activeGames.save(active);
-    renderPlay();
-    maybeAiThrow(g);
-  }
-
-  function enterCricketDart(g, v, label, dbl) {
-    if (g.current.length >= 3) return;
-    const t = g.turn;
-    const o = 1 - t;
-    const d = cricketDart(label);
-    let pts = 0;
-    if (d.marks) {
-      const wasClosed = g.marks[t][d.key] >= 3;
-      const oppClosed = g.marks[o][d.key] >= 3;
-      if (wasClosed && !oppClosed) {
-        pts = d.marks * d.val;
-        g.points[t] += pts;
       }
-      g.stats[t].marks += d.marks;
-      g.marks[t][d.key] += d.marks;
-    }
-    g.stats[t].darts += 1;
-    g.current.push({ v, label, marks: d.marks, pts });
-
-    const result = cricketLegResult(g);
-    if (result !== null) {
-      commitCricketVisit(g, t);
-      repo.activeGames.save(active);
-      if (result === "tie") cricketTieReplay(g);
-      else winLeg(g);
-      return;
-    }
-    if (g.current.length >= 3) {
-      const sum = commitCricketVisit(g, t);
-      passTurn(g);
-      playMsg =
-        `Visit: ${sum.marks} mark${sum.marks === 1 ? "" : "s"}, ${sum.pts ? `+${sum.pts} points` : "no points"}. `
-        + `${g.players[g.turn].short || g.players[g.turn].name} to throw.`;
-    } else {
-      playMsg = "";
-    }
-    repo.activeGames.save(active);
-    renderPlay();
-    maybeAiThrow(g);
+      renderPlay();
+    }, 650);
   }
 
-  function commitAtwVisit(g, p, done) {
-    const hits = g.current.reduce((s, d) => s + (d.hit ? 1 : 0), 0);
-    const marks = g.current.reduce((s, d) => s + (d.marks || 0), 0);
-    g.history.push({
-      name: playerShort(g, p),
-      leg: g.legsWon[0] + g.legsWon[1] + 1,
-      darts: g.current.map((d) => d.label),
-      hits, marks, step: g.progress[p], done,
-    });
-    g.current = [];
-    return { hits, marks };
-  }
-
-  function atwMarkValue(label) {
-    if (label === "Single bull") return 1;
-    if (label === "Double bull" || label[0] === "D") return 2;
-    if (label[0] === "T") return 3;
-    return 1;
-  }
-
-  function enterAtwDart(g, v, label, dbl) {
-    if (g.current.length >= 3) return;
-    const t = g.turn;
-    if (g.marksPer === 3 && !Array.isArray(g.atwMarks)) g.atwMarks = [0, 0];
-    const s = g.progress[t];
-    if (s >= 21) return;
-    const isBull = label === "Single bull" || label === "Double bull";
-    const m = /^(?:[TD])?(\d+)$/.exec(label);
-    const n = m ? Number(m[1]) : 0;
-    const hit = s >= 20 ? isBull : n === s + 1;
-    const gained = hit && g.marksPer === 3 ? atwMarkValue(label) : 0;
-    g.stats[t].darts += 1;
-    if (hit) {
-      g.stats[t].hits += 1;
-      if (g.marksPer === 3) {
-        g.atwMarks[t] = Math.min(3, (g.atwMarks[t] || 0) + gained);
-        if (g.atwMarks[t] >= 3) {
-          g.progress[t] = s + 1;
-          g.atwMarks[t] = 0;
+  function finishAiReplay() {
+    clearInterval(aiTimer);
+    const legIndex = aiPlay ? aiPlay.legIndex : 0;
+    const lastGroup = aiPlay && aiPlay.groups.length ? aiPlay.groups[aiPlay.groups.length - 1] : null;
+    aiPlay = null;
+    const m = playMatch;
+    const legChanged = !m || m.status === "completed" || (m.current_game_index || 0) !== legIndex;
+    if (m && !legChanged && lastGroup) {
+      const view = matchView(m);
+      const rows = view.history.filter((h) => h.name === lastGroup.name);
+      const last = rows[rows.length - 1];
+      if (last) {
+        if (m.type === "cricket") {
+          playMsg = `Visit: ${last.marks} mark${last.marks === 1 ? "" : "s"}, ${last.pts ? `+${last.pts} points` : "no points"}. ${throwerName(m)} to throw.`;
+        } else if (m.type === "atw") {
+          const marksMode = ((m.current_game_state || {}).marks_per || 1) === 3;
+          const tally = marksMode
+            ? `${last.marks} mark${last.marks === 1 ? "" : "s"}`
+            : `${last.hits} hit${last.hits === 1 ? "" : "s"}`;
+          playMsg = `Visit: ${tally}. ${throwerName(m)} to throw.`;
+        } else {
+          playMsg = `Visit: ${last.score}. ${throwerName(m)} to throw.`;
         }
-      } else {
-        g.progress[t] = s + 1;
       }
     }
-    g.current.push({ v, label, hit, marks: gained });
-
-    if (g.progress[t] >= 21) {
-      commitAtwVisit(g, t, true);
-      playMsg = "";
-      repo.activeGames.save(active);
-      winLeg(g);
-      return;
-    }
-    if (g.current.length >= 3) {
-      const visit = commitAtwVisit(g, t, false);
-      passTurn(g);
-      const tally = g.marksPer === 3
-        ? `${visit.marks} mark${visit.marks === 1 ? "" : "s"}`
-        : `${visit.hits} hit${visit.hits === 1 ? "" : "s"}`;
-      playMsg = `Visit: ${tally}. ${g.players[g.turn].short || g.players[g.turn].name} to throw.`;
-    } else {
-      playMsg = "";
-    }
-    repo.activeGames.save(active);
     renderPlay();
-    maybeAiThrow(g);
   }
 
-  function enterMatchDart(g, v, label, dbl) {
-    if (g.current.length >= 3) return;
-    const t = g.turn;
-    g.current.push({ v, label });
-    g.stats[t].darts += 1;
-    const next = g.scores[t] - v;
-
-    if (next < 0 || next === 1 || (next === 0 && !dbl)) {
-      /* bust — the whole visit scores zero. Restore the busting player's own
-         pre-visit score: their live score plus whatever they had already
-         scored this visit. (g.visitStart is shared across both players and
-         tracks the previous thrower, so it can't be used for this.) */
-      const prevScored = g.current.reduce((s, d) => s + d.v, 0) - v;
-      const start = g.scores[t] + prevScored;
-      g.stats[t].scored -= prevScored;
-      g.scores[t] = start;
-      commitMatchVisit(g, t, { bust: true, score: 0, remaining: start, checkout: false });
-      passTurn(g);
-      playMsg =
-        (next === 0 ? "Bust — you must finish on a double. "
-          : next === 1 ? "Bust — you can't leave 1. "
-            : "Bust — that goes below zero. ")
-        + `${g.players[t].short || g.players[t].name} restored to ${start}. `
-        + `${g.players[g.turn].short || g.players[g.turn].name} to throw.`;
-    } else if (next === 0) {
-      g.scores[t] = 0;
-      g.stats[t].scored += v;
-      commitMatchVisit(g, t, { bust: false, score: v, remaining: 0, checkout: true });
-      playMsg = "";
-      repo.activeGames.save(active);
-      winLeg(g);
-      return;
-    } else {
-      g.scores[t] = next;
-      g.stats[t].scored += v;
-      if (g.current.length >= 3) {
-        const visitScore = g.current.reduce((s, d) => s + d.v, 0);
-        commitMatchVisit(g, t, { bust: false, score: visitScore, remaining: next, checkout: false });
-        passTurn(g);
-        playMsg = `Visit: ${visitScore}. ${g.players[g.turn].short || g.players[g.turn].name} to throw.`;
-      } else {
-        playMsg = "";
-      }
-    }
-    repo.activeGames.save(active);
-    renderPlay();
-    maybeAiThrow(g);
-  }
-
-  function winLeg(g) {
-    g.legsWon[g.turn] += 1;
-    const firstTo = Math.ceil(g.len / 2);
-    if (g.legsWon[g.turn] >= firstTo) {
-      repo.activeGames.save(active);
-      finishMatch(g, g.turn);
-      return;
-    }
-    if (g.game === "atw") {
-      g.progress = [0, 0];
-      g.atwMarks = [0, 0];
-    } else if (g.game === "cricket") {
-      g.points = [0, 0];
-      g.marks = [emptyMarks(), emptyMarks()];
-      g.visitStart = 0;
-    } else {
-      g.scores = [g.starting, g.starting];
-      g.visitStart = g.starting;
-    }
-    g.legFirst = 1 - g.legFirst;
-    g.turn = g.legFirst;
-    g.current = [];
-    playMsg = `Leg ${g.legsWon[0] + g.legsWon[1] + 1} — ${g.players[g.turn].short || g.players[g.turn].name} throws first.`;
-    repo.activeGames.save(active);
-    renderPlay();
-    maybeAiThrow(g);
-  }
-
-  function finishMatch(g, winnerIdx) {
+  /* Winner summary, built from the completed backend MatchState. Leg stats
+     describe the deciding leg; ATW visits and the MPR series span the match. */
+  function finishMatch(m) {
     clearTimeout(aiTimer);
-    const winner = g.players[winnerIdx];
+    aiPlay = null;
+    const g = matchView(m);
+    const widx = Math.max(0, (m.players || []).findIndex((p) => p.id === m.winner_id));
+    const winner = g.players[widx] || g.players[0] || { name: "", short: "" };
     const wname = winner.short || winner.name;
     const cricket = g.game === "cricket";
     if (cricket) {
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Cricket",
         a: g.players[0].name, b: g.players[1].name,
-        winner: winnerIdx === 0 ? "a" : "b",
+        winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
-        stat: `${mprStr(g, winnerIdx)} MPR`,
+        stat: `${mprStr(g, widx)} MPR`,
       });
     } else if (g.game === "atw") {
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Around the world",
         a: g.players[0].name, b: g.players[1].name,
-        winner: winnerIdx === 0 ? "a" : "b",
+        winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
-        stat: `${atwHitPct(g, winnerIdx)}% hits`,
+        stat: `${atwHitPct(g, widx)}% hits`,
       });
     } else {
       recent.unshift({
         when: "Just now", at: Date.now(), type: `01 · ${g.starting}`,
         a: g.players[0].name, b: g.players[1].name,
-        winner: winnerIdx === 0 ? "a" : "b",
+        winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
         stat: `${(() => {
-          const ws = g.stats[winnerIdx];
+          const ws = g.stats[widx];
           return ws.darts ? ((ws.scored / ws.darts) * 3).toFixed(1) : "0.0";
         })()} avg`,
       });
     }
-    active = active.filter((x) => x.id !== g.id);
-    repo.activeGames.save(active);
     repo.recentResults.save(recent.slice(0, 40));
+    /* the backend list no longer counts it as active */
+    refreshMatches().then(renderActive);
     playMsg = "";
     goHomeAfterSheet = true;
     const pName = (i) => esc(g.players[i].short || g.players[i].name);
@@ -2820,15 +2755,15 @@
         <div class="summary__row"><dt>${pName(1)}</dt><dd>${mprStr(g, 1)} MPR · ${g.stats[1].darts} darts</dd></div>
         <div class="summary__row"><dt>Points</dt><dd>${g.points[0]} · ${g.points[1]}</dd></div>
         <div class="summary__row"><dt>Most marks</dt><dd>${
-          g.history.reduce((m, h) => Math.max(m, h.marks || 0), 0) || "—"
+          g.history.reduce((mx, h) => Math.max(mx, h.marks || 0), 0) || "—"
         }</dd></div>
       </dl>`;
     } else if (g.game === "atw") {
       const pct = (i) => `${atwHitPct(g, i)}% hits · ${g.stats[i].darts} darts`;
       const marksMode = g.marksPer === 3;
       const best = marksMode
-        ? g.history.reduce((m, h) => Math.max(m, h.marks || 0), 0)
-        : g.history.reduce((m, h) => Math.max(m, h.hits || 0), 0);
+        ? g.history.reduce((mx, h) => Math.max(mx, h.marks || 0), 0)
+        : g.history.reduce((mx, h) => Math.max(mx, h.hits || 0), 0);
       summaryHtml = `<dl class="summary">
         <div class="summary__row"><dt>Result</dt><dd>${esc(wname)} won ${g.legsWon[0]}–${g.legsWon[1]}</dd></div>
         <div class="summary__row"><dt>${pName(0)}</dt><dd>${pct(0)}</dd></div>
@@ -2837,9 +2772,7 @@
         <div class="summary__row"><dt>Best visit</dt><dd>${best ? `${best} ${marksMode ? "mark" : "hit"}${best === 1 ? "" : "s"}` : "—"}</dd></div>
       </dl>`;
     } else {
-      const ws = g.stats[winnerIdx];
-      const avg = ws.darts ? (ws.scored / ws.darts) * 3 : 0;
-      const hi = g.history.reduce((m, h) => (h.bust ? m : Math.max(m, h.score)), 0);
+      const hi = g.history.reduce((mx, h) => (h.bust ? mx : Math.max(mx, h.score)), 0);
       const pAvg = (i) => (g.stats[i].darts ? ((g.stats[i].scored / g.stats[i].darts) * 3).toFixed(1) : "—");
       summaryHtml = `<dl class="summary">
         <div class="summary__row"><dt>Result</dt><dd>${esc(wname)} won ${g.legsWon[0]}–${g.legsWon[1]}</dd></div>
@@ -2952,20 +2885,28 @@
     if (focus && booted) { const el = viewEl(); if (el) el.focus(); }
   }
 
-  function openPlay(id) {
-    const g = active.find((x) => x.id === id);
-    if (!g) { backFromPlay(); return; }
-    const playable = g.kind === "practice"
-      || (g.kind === "match" && (g.game === "01" || g.game === "cricket" || g.game === "atw"));
-    if (!playable) {
-      backFromPlay();
-      toast("That game type isn't playable yet.");
-      return;
+  async function openPlay(id) {
+    const entry = active.find((x) => x.id === id);
+    if (entry && entry.kind === "practice") {
+      playId = id;
+      playMatch = null;
+      playGameIndex = 0;
+    } else {
+      let m = null;
+      try {
+        const resp = await apiJSON(`/matches/${encodeURIComponent(id)}`);
+        m = resp && resp.match;
+      } catch { m = null; }
+      if (playId !== id) return; /* the view closed while fetching */
+      if (!m) { backFromPlay(); toast("That match is no longer on the server."); return; }
+      if (m.status !== "active") { backFromPlay(); toast("That match is already finished."); return; }
+      playId = id;
+      playMatch = m;
+      playGameIndex = m.current_game_index || 0;
     }
-    playId = id;
+    aiPlay = null;
     playMult = 1;
     playMsg = "";
-    normalizePlay(g);
     document.body.classList.add("is-play");
     $("#play").hidden = false;
     $("[data-play-back]").setAttribute(
@@ -2974,7 +2915,8 @@
     );
     renderPlay();
     $("#play-title").focus();
-    maybeAiThrow(g);
+    /* a leg can open with a bot on the throw */
+    if (playMatch && currentIsBot(playMatch)) await handleMatchResponse(id, { match: playMatch });
   }
 
   function backFromPlay() {
@@ -2985,7 +2927,12 @@
 
   function closePlay() {
     clearTimeout(aiTimer);
+    clearInterval(aiTimer);
+    aiPlay = null;
     playId = null;
+    playMatch = null;
+    playGameIndex = 0;
+    pendingVisitMsg = "";
     playMsg = "";
     goHomeAfterSheet = false;
     document.body.classList.remove("is-play");
@@ -3172,15 +3119,22 @@
     });
 
     /* active list actions (home + hub share the markup) */
-    const onListClick = (e) => {
+    const onListClick = async (e) => {
       const res = e.target.closest("[data-resume]");
       if (res) { openResume(res.getAttribute("data-resume")); return; }
       const disc = e.target.closest("[data-discard]");
       if (disc) {
         const id = disc.getAttribute("data-discard");
         if (disc.dataset.confirm === "1") {
-          active = active.filter((g) => g.id !== id);
-          repo.activeGames.save(active);
+          if (matchList.some((m) => m.id === id)) {
+            try {
+              await apiJSON(`/matches/${encodeURIComponent(id)}`, { method: "DELETE" });
+              await refreshMatches();
+            } catch { toast("That match could not be discarded."); }
+          } else {
+            active = active.filter((g) => g.id !== id);
+            repo.activeGames.save(active);
+          }
           renderActive();
           renderHubActive();
           toast("Game discarded.");
@@ -3217,13 +3171,16 @@
       const g = currentPlay();
       if (!g) return;
       const isMatch = g.kind === "match";
-      if (isMatch && g.players[g.turn].kind === "ai") return;
-      const submit = (v, label, dbl) => {
+      /* matches: only a human mid-visit may throw */
+      if (isMatch) {
+        const st = (playMatch || {}).current_game_state || {};
+        const p = (st.players || [])[st.current_player || 0];
+        if ((p && (p.turn_darts || []).length >= 3) || aiPlay) return;
+      }
+      const submit = (segment) => {
         playMsg = "";
-        if (g.game === "cricket") enterCricketDart(g, v, label, dbl);
-        else if (g.game === "atw") enterAtwDart(g, v, label, dbl);
-        else if (isMatch) enterMatchDart(g, v, label, dbl);
-        else enterDart(g, v, label, dbl);
+        if (isMatch) throwMatchSegment(segment);
+        else if (g.practice === "checkout") checkoutThrow(g.entry, segment);
       };
 
       const cri = e.target.closest("[data-cri]");
@@ -3231,22 +3188,20 @@
         if (cri.disabled) return;
         const k = cri.dataset.cri === "B" ? "b" : parseInt(cri.dataset.cri);
         const m = parseInt(cri.dataset.m || "1");
-        if (g.players[g.turn].kind === "ai") return;
-        const label = k === "b" ? (m === 2 ? "Double bull" : "Single bull") : (m === 3 ? "T" + k : (m === 2 ? "D" + k : String(k)));
-        const v = k === "b" ? (m === 2 ? 50 : 25) : (m === 3 ? k * 3 : (m === 2 ? k * 2 : k));
-        submit(v, label, m === 2);
+        submit(k === "b" ? (m === 2 ? "50" : "25")
+          : (m === 3 ? `T${k}` : (m === 2 ? `D${k}` : String(k))));
         return;
       }
       const g9 = e.target.closest("[data-g9hit],[data-g9miss]");
       if (g9) {
         playMsg = "";
-        recordGame9(g, g9.hasAttribute("data-g9hit"));
+        drillThrow(g.entry, { hit: g9.hasAttribute("data-g9hit") });
         return;
       }
       const t = e.target.closest("[data-t]");
       if (t) {
         playMsg = "";
-        recordTarget(g, t.getAttribute("data-t") === "hit");
+        drillThrow(g.entry, { hit: t.getAttribute("data-t") === "hit" });
         return;
       }
       const mult = e.target.closest("[data-mult]");
@@ -3260,20 +3215,18 @@
         return;
       }
       if (e.target.closest("[data-miss]")) {
-        submit(0, "Miss", false);
+        submit("0");
         return;
       }
       const fixed = e.target.closest("[data-fixed]");
       if (fixed) {
-        if (fixed.getAttribute("data-fixed") === "25") submit(25, "Single bull", false);
-        else submit(50, "Double bull", true);
+        submit(fixed.getAttribute("data-fixed") === "25" ? "25" : "50");
         return;
       }
       const num = e.target.closest("[data-pad]");
       if (num) {
         const n = Number(num.getAttribute("data-pad"));
-        const label = playMult === 1 ? `${n}` : playMult === 2 ? `D${n}` : `T${n}`;
-        submit(n * playMult, label, playMult === 2);
+        submit(playMult === 1 ? String(n) : playMult === 2 ? `D${n}` : `T${n}`);
       }
     });
 
