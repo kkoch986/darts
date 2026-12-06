@@ -151,7 +151,7 @@ func CreateGame(g *Game) error {
 func GetGame(id string) (*Game, error) {
 	g := &Game{}
 	err := DB.QueryRow(
-		"SELECT id, type, config_json, state_json, created_at, completed_at, winner_id FROM games WHERE id = ?", id,
+		"SELECT id, type, COALESCE(config_json, ''), COALESCE(state_json, ''), created_at, completed_at, winner_id FROM games WHERE id = ?", id,
 	).Scan(&g.ID, &g.Type, &g.ConfigJSON, &g.StateJSON, &g.CreatedAt, &g.CompletedAt, &g.WinnerID)
 	return g, err
 }
@@ -194,7 +194,7 @@ func SaveGameState(id string, stateJSON string) error {
 
 func LoadGameState(id string) (string, error) {
 	var stateJSON string
-	err := DB.QueryRow("SELECT state_json FROM games WHERE id = ?", id).Scan(&stateJSON)
+	err := DB.QueryRow("SELECT COALESCE(state_json, '') FROM games WHERE id = ?", id).Scan(&stateJSON)
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +203,7 @@ func LoadGameState(id string) (string, error) {
 
 func ListIncompleteGames() ([]Game, error) {
 	rows, err := DB.Query(
-		"SELECT id, type, config_json, state_json, created_at FROM games WHERE completed_at IS NULL AND state_json IS NOT NULL ORDER BY created_at DESC",
+		"SELECT id, type, COALESCE(config_json, ''), state_json, created_at FROM games WHERE completed_at IS NULL AND state_json IS NOT NULL ORDER BY created_at DESC",
 	)
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func ListGames(limit int) ([]Game, error) {
 		limit = 20
 	}
 	rows, err := DB.Query(
-		"SELECT id, type, config_json, state_json, created_at, completed_at, winner_id FROM games ORDER BY created_at DESC LIMIT ?",
+		"SELECT id, type, COALESCE(config_json, ''), COALESCE(state_json, ''), created_at, completed_at, winner_id FROM games ORDER BY created_at DESC LIMIT ?",
 		limit,
 	)
 	if err != nil {
@@ -422,7 +422,7 @@ func RecordMatchGameResult(matchID string, winnerID string, gameIndex int) (*Mat
 func GetLatestMatchGame(matchID string) (*Game, error) {
 	g := &Game{}
 	err := DB.QueryRow(
-		"SELECT id, type, config_json, state_json, created_at, completed_at, winner_id, match_id, match_game_index FROM games WHERE match_id = ? ORDER BY match_game_index DESC LIMIT 1",
+		"SELECT id, type, COALESCE(config_json, ''), COALESCE(state_json, ''), created_at, completed_at, winner_id, match_id, match_game_index FROM games WHERE match_id = ? ORDER BY match_game_index DESC LIMIT 1",
 		matchID,
 	).Scan(&g.ID, &g.Type, &g.ConfigJSON, &g.StateJSON, &g.CreatedAt, &g.CompletedAt, &g.WinnerID, &g.MatchID, &g.MatchGameIndex)
 	if err != nil {
