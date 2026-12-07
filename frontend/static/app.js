@@ -310,6 +310,7 @@
     darts: 20,
     g9variant: "cricket",
     atwMarks: 1,
+    pAtwMarks: 1,
     slots: [
       { source: "known", playerId: null, difficulty: "steady" },
       { source: "ai", playerId: null, difficulty: "sharp" },
@@ -357,6 +358,7 @@
   let hubMode = "target";
   let hubDarts = 20;
   let hubG9Variant = "cricket";
+  let hubAtwMarks = 1;
 
   /* profile identity (display name shown in greeting, chip, and profile page) */
   let profiles = { list: [], activeId: null };
@@ -692,6 +694,20 @@
         const darts = checkoutDartsUsed(s);
         return { title: `Checkout practice · ${g.score}`, meta: `${darts} darts used`, fill: Math.min(100, (darts / 3) * 100) };
       }
+      if (g.practice === "atw") {
+        return {
+          title: `ATW drill · ${Number(s.marks_per) === 3 ? "3 marks" : "1 mark"}`,
+          meta: `At ${s.target} · ${s.darts || 0} darts`,
+          fill: ((s.progress || 0) / 21) * 100,
+        };
+      }
+      if (g.practice === "cricket") {
+        return {
+          title: "Cricket drill · clear the board",
+          meta: `${s.closed || 0}/7 closed · ${s.darts || 0} darts`,
+          fill: ((s.closed || 0) / 7) * 100,
+        };
+      }
       const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
       const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
       const target = seq[idx];
@@ -718,7 +734,11 @@
 
   const badgeOf = (g) => {
     if (g.kind === "practice") {
-      return g.practice === "target" ? "Target" : g.practice === "checkout" ? "Checkout" : "Game of 9";
+      return g.practice === "target" ? "Target"
+        : g.practice === "checkout" ? "Checkout"
+          : g.practice === "atw" ? "ATW"
+            : g.practice === "cricket" ? "Cricket"
+              : "Game of 9";
     }
     return g.game === "cricket" ? "Cricket" : g.game === "atw" ? "Around the world" : `01 · ${g.starting}`;
   };
@@ -1564,6 +1584,12 @@
       } else if (g.practice === "checkout") {
         title = `Checkout practice · ${g.score}`;
         rows = `<div class="summary__row"><dt>Darts used</dt><dd>${checkoutDartsUsed(s)}</dd></div>`;
+      } else if (g.practice === "atw") {
+        title = `ATW drill · ${Number(s.marks_per) === 3 ? "3 marks" : "1 mark"} per number`;
+        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.progress || 0} / 21 stations · at ${esc(s.target || "—")}</dd></div>`;
+      } else if (g.practice === "cricket") {
+        title = "Cricket drill · clear the board";
+        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.closed || 0} / 7 closed · ${s.points || 0} points</dd></div>`;
       } else {
         const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
         const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
@@ -1690,9 +1716,37 @@
     }
   }
 
+  async function startAtwPractice(marksPer) {
+    try {
+      const resp = await apiJSON("/practice/atw", {
+        method: "POST",
+        body: JSON.stringify({ marks_per: marksPer }),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "atw", marksPer, id: resp.practice_id, startedAt: Date.now(), state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
+  }
+
+  async function startCricketPractice() {
+    try {
+      const resp = await apiJSON("/practice/cricket", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "cricket", id: resp.practice_id, startedAt: Date.now(), state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
+  }
+
   async function startPractice() {
     if (state.practice === "target") await startTargetPractice($("#target-select").value, state.darts);
     else if (state.practice === "checkout") await startCheckoutPractice(Number($("#checkout-select").value));
+    else if (state.practice === "atw") await startAtwPractice(state.pAtwMarks);
+    else if (state.practice === "cricket") await startCricketPractice();
     else await startGame9Practice(state.g9variant);
   }
 
@@ -1707,6 +1761,8 @@
   async function startHubPractice() {
     if (hubMode === "target") await startTargetPractice($("#hub-target-select").value, hubDarts);
     else if (hubMode === "checkout") await startCheckoutPractice(Number($("#hub-checkout-select").value));
+    else if (hubMode === "atw") await startAtwPractice(hubAtwMarks);
+    else if (hubMode === "cricket") await startCricketPractice();
     else await startGame9Practice(hubG9Variant);
   }
 
@@ -1932,7 +1988,9 @@
   const playTitle = (g) =>
     g.practice === "target" ? `Target practice · ${targetName(g.target)}`
       : g.practice === "checkout" ? `Checkout practice · ${g.score}`
-        : `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`;
+        : g.practice === "atw" ? `ATW drill · ${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`
+          : g.practice === "cricket" ? "Cricket drill · clear the board"
+            : `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`;
 
   const currentPlay = () => {
     if (!playId) return null;
@@ -2114,6 +2172,97 @@
           <button type="button" class="bigbtn bigbtn--miss" data-g9miss data-focus-key="g9miss">${ICON.cross}<span>${isBull ? "No bull" : "Miss"}</span></button>
         </div>
       </section>`;
+  }
+
+  /* Solo around the world: race 1→20 then the bull against your own dart count. */
+  function atwDrillHtml(g) {
+    const total = 21;
+    const idx = Math.max(0, Math.min(total, g.progress));
+    const pct = Math.round((idx / total) * 100);
+    const marksMode = Number(g.marks_per) === 3;
+    const visit = g.visit || [];
+    const chips = [0, 1, 2].map((i) => {
+      const l = visit[i];
+      return l ? `<span class="dchip">${esc(l)}</span>` : `<span class="dchip is-empty" aria-hidden="true">–</span>`;
+    }).join("");
+    const srVisit = visit.length ? visit.join(", ") : "no darts yet";
+    return `
+      <div class="playhero">
+        <span class="playhero__label">Around the world · ${marksMode ? "3 marks per number" : "1 mark per number"}</span>
+        <span class="playhero__big">${esc(g.target)}</span>
+        <span class="playhero__route od-nowrap">${marksMode ? "Any segment counts — three marks close a number" : "Any hit on the number moves you on"}</span>
+        <div class="playhero__foot">
+          <span class="playhero__sub od-nowrap">Station ${Math.min(idx + 1, total)} of ${total} · ${g.darts} darts thrown</span>
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${idx}" aria-label="Stations cleared">
+            <div class="progress__fill" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="playstats">
+        <div class="od-stat"><span class="stat__value">${idx}<span class="stat__unit">/${total}</span></span><span class="stat__label">Stations cleared</span></div>
+        ${marksMode
+          ? `<div class="od-stat"><span class="stat__value">${g.marks}<span class="stat__unit">/3</span></span><span class="stat__label">Marks on ${esc(g.target)}</span></div>`
+          : `<div class="od-stat"><span class="stat__value">${g.hits}</span><span class="stat__label">Hits</span></div>`}
+        <div class="od-stat"><span class="stat__value">${g.darts}</span><span class="stat__label">Darts thrown</span></div>
+      </div>
+      <section class="visit" aria-labelledby="visit-h">
+        <div class="visit__head">
+          <h2 class="visit__title" id="visit-h">This visit</h2>
+          <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
+        </div>
+        <div class="visit__darts">${chips}</div>
+        <span class="sr-only">This visit: ${srVisit}</span>
+      </section>
+      ${padSection()}`;
+  }
+
+  /* Solo cricket: close 20→15 + bull; points score on darts at closed numbers. */
+  function cricketDrillHtml(g) {
+    const nums = [20, 19, 18, 17, 16, 15, 25];
+    const chips = nums.map((n) => {
+      const key = String(n);
+      const m = (g.marks || {})[key] || 0;
+      const open = !!(g.opens || {})[key];
+      const cls = open ? " is-done" : m > 0 ? " is-now" : "";
+      const label = n === 25 ? "B" : String(n);
+      return `<span class="g9chip${cls}">${label}${!open && m > 0 ? `·${m}` : ""}</span>`;
+    }).join("");
+    const visit = g.visit || [];
+    const visitChips = [0, 1, 2].map((i) => {
+      const l = visit[i];
+      return l ? `<span class="dchip">${esc(l)}</span>` : `<span class="dchip is-empty" aria-hidden="true">–</span>`;
+    }).join("");
+    const srVisit = visit.length ? visit.join(", ") : "no darts yet";
+    return `
+      <div class="playhero">
+        <span class="playhero__label">Cricket drill · clear the board</span>
+        <span class="playhero__big">${g.points}</span>
+        <span class="playhero__route od-nowrap">Points land on numbers you have already closed</span>
+        <div class="playhero__foot">
+          <span class="playhero__sub od-nowrap">Closed ${g.closed} of 7 · ${g.darts} darts thrown</span>
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="7" aria-valuenow="${g.closed}" aria-label="Numbers closed">
+            <div class="progress__fill" style="width:${Math.round((g.closed / 7) * 100)}%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="playstats">
+        <div class="od-stat"><span class="stat__value">${g.points}</span><span class="stat__label">Points</span></div>
+        <div class="od-stat"><span class="stat__value">${g.closed}<span class="stat__unit">/7</span></span><span class="stat__label">Closed</span></div>
+        <div class="od-stat"><span class="stat__value">${g.darts}</span><span class="stat__label">Darts thrown</span></div>
+      </div>
+      <section class="g9board" aria-label="Cricket board">
+        <div class="g9ladder" aria-hidden="true">${chips}</div>
+        <p class="g9hint">Close 20 down to 15 and the bull with three marks. Once a number is closed, every dart thrown at it scores its segment value.</p>
+      </section>
+      <section class="visit" aria-labelledby="visit-h">
+        <div class="visit__head">
+          <h2 class="visit__title" id="visit-h">This visit</h2>
+          <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
+        </div>
+        <div class="visit__darts">${visitChips}</div>
+        <span class="sr-only">This visit: ${srVisit}</span>
+      </section>
+      ${padSection()}`;
   }
 
   /* ---------- match play: scoreboard, history ---------- */
@@ -2396,7 +2545,9 @@
       ? matchHtml(g)
       : g.practice === "target" ? targetHtml(g)
         : g.practice === "checkout" ? checkoutHtml(g)
-          : game9Html(g);
+          : g.practice === "atw" ? atwDrillHtml(g)
+            : g.practice === "cricket" ? cricketDrillHtml(g)
+              : game9Html(g);
     if (key) {
       const el = body.querySelector(`[data-focus-key="${key}"]`);
       if (el) el.focus();
@@ -2414,7 +2565,11 @@
             ? `${g.done} of ${g.darts} darts thrown, ${g.hits} hits.`
             : g.practice === "checkout"
               ? `Remaining ${g.remaining}. ${g.current.length >= 3 ? "Visit complete." : `Dart ${g.current.length + 1} of 3.`}`
-              : `Game of 9. Target ${g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)])}, ${g.idx} of ${g.seq.length} cleared. ${g.seq[g.idx] === "bull" ? `${g.bullStreak} of 3 scoring rounds in a row.` : `${g.streak} of 9 hits in a row.`}`;
+              : g.practice === "atw"
+                ? `${g.target} · ${g.darts} darts thrown, ${g.progress} stations cleared.`
+                : g.practice === "cricket"
+                  ? `${g.points} points, ${g.closed} of 7 closed.`
+                  : `Game of 9. Target ${g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)])}, ${g.idx} of ${g.seq.length} cleared. ${g.seq[g.idx] === "bull" ? `${g.bullStreak} of 3 scoring rounds in a row.` : `${g.streak} of 9 hits in a row.`}`;
   }
 
   /* ---------- practice drills: every dart is a backend decision ---------- */
@@ -2821,7 +2976,7 @@
           <div class="summary__row"><dt>Darts used</dt><dd>${g.darts}</dd></div>
           <div class="summary__row"><dt>Route</dt><dd>${esc(routeTxt)}</dd></div>
         </dl>`;
-    } else {
+    } else if (g.practice === "game9") {
       const complete = g.idx >= g.seq.length;
       const lastTarget = g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)]);
       const order = g.variant === "501" ? "501 · 1→20→bull" : "Cricket · 20→15→bull";
@@ -2841,6 +2996,32 @@
           <div class="summary__row"><dt>Targets cleared</dt><dd>${g.cleared} / ${g.seq.length}</dd></div>
           <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
           <div class="summary__row"><dt>Best hit streak</dt><dd>${g.best}</dd></div>
+        </dl>`;
+    } else if (g.practice === "atw") {
+      recent.unshift({
+        when: "Just now", at: Date.now(), type: "Practice · ATW",
+        label: `${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`,
+        result: "Cleared",
+        stat: `${g.darts} darts`,
+      });
+      summaryHtml = `
+        <dl class="summary">
+          <div class="summary__row"><dt>Mode</dt><dd>${Number(g.marks_per) === 3 ? "3 marks per number" : "1 mark per number"}</dd></div>
+          <div class="summary__row"><dt>Result</dt><dd>Board cleared</dd></div>
+          <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
+        </dl>`;
+    } else {
+      recent.unshift({
+        when: "Just now", at: Date.now(), type: "Practice · Cricket",
+        label: "Clear the board",
+        result: "Cleared",
+        stat: `${g.darts} darts · ${g.points} pts`,
+      });
+      summaryHtml = `
+        <dl class="summary">
+          <div class="summary__row"><dt>Result</dt><dd>Board cleared</dd></div>
+          <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
+          <div class="summary__row"><dt>Points</dt><dd>${g.points}</dd></div>
         </dl>`;
     }
     active = active.filter((x) => x.id !== g.id);
@@ -3041,6 +3222,10 @@
       bindSegGroup($('[data-g9variant]').parentElement, "data-g9variant", (val) => { state.g9variant = val; }, "cricket");
     }
 
+    if ($('[data-patwmarks]')) {
+      bindSegGroup($('[data-patwmarks]').parentElement, "data-patwmarks", (val) => { state.pAtwMarks = Number(val); }, "1");
+    }
+
     /* hamburger-free: slot interactions via delegation */
     const slotsEl = $("#slots");
     if (slotsEl) slotsEl.addEventListener("click", (e) => {
@@ -3093,6 +3278,10 @@
         bindSegGroup($("[data-hubg9variant]").parentElement, "data-hubg9variant", (val) => { hubG9Variant = val; }, "cricket");
       }
 
+      if ($("[data-hubatwmarks]")) {
+        bindSegGroup($("[data-hubatwmarks]").parentElement, "data-hubatwmarks", (val) => { hubAtwMarks = Number(val); }, "1");
+      }
+
       $("#hub-random-target").addEventListener("click", () => {
         const sel = $("#hub-target-select");
         sel.selectedIndex = Math.floor(Math.random() * sel.options.length);
@@ -3106,6 +3295,8 @@
       $("#hub-start-target").addEventListener("click", startHubPractice);
       $("#hub-start-checkout").addEventListener("click", startHubPractice);
       $("#hub-start-game9").addEventListener("click", startHubPractice);
+      $("#hub-start-atw").addEventListener("click", startHubPractice);
+      $("#hub-start-cricket").addEventListener("click", startHubPractice);
     }
 
     $("#random-target").addEventListener("click", () => {
@@ -3182,6 +3373,7 @@
         playMsg = "";
         if (isMatch) throwMatchSegment(segment);
         else if (g.practice === "checkout") checkoutThrow(g.entry, segment);
+        else if (g.practice === "atw" || g.practice === "cricket") drillThrow(g.entry, { segment });
       };
 
       const cri = e.target.closest("[data-cri]");

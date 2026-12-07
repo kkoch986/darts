@@ -203,6 +203,8 @@
             <button type="button" class="seg__btn is-active" data-practice="target" aria-pressed="true">Target</button>
             <button type="button" class="seg__btn" data-practice="checkout" aria-pressed="false">Checkout</button>
             <button type="button" class="seg__btn" data-practice="game9" aria-pressed="false">Game of 9</button>
+            <button type="button" class="seg__btn" data-practice="atw" aria-pressed="false">ATW</button>
+            <button type="button" class="seg__btn" data-practice="cricket" aria-pressed="false">Cricket</button>
           </div>
         </div>
 
@@ -259,6 +261,19 @@
             <button type="button" class="seg__btn" data-g9variant="501" aria-pressed="false">501 · 1→20</button>
           </div>
           <span class="field__hint">9 consecutive hits per number — the full pie counts. Bull: 1 per round for 3 rounds in a row.</span>
+        </div>
+
+        <div class="field" data-pwhen="atw" hidden>
+          <span class="field__label" id="lbl-patwmarks">Marks per number</span>
+          <div class="seg" role="group" aria-labelledby="lbl-patwmarks">
+            <button type="button" class="seg__btn is-active" data-patwmarks="1" aria-pressed="true">1 mark</button>
+            <button type="button" class="seg__btn" data-patwmarks="3" aria-pressed="false">3 marks</button>
+          </div>
+          <span class="field__hint">Throw 1→20 then the bull. With 3 marks, any segment counts toward closing each number.</span>
+        </div>
+
+        <div class="field" data-pwhen="cricket" hidden>
+          <span class="field__hint" style="display:block">Close 20 down to 15 and the bull. Solo: points score on darts thrown at numbers you have already closed — clear the board in as few darts as you can.</span>
         </div>
 
         <button type="button" class="btn btn--primary btn--block" id="start-practice">Start practice</button>
@@ -348,6 +363,8 @@
         <button type="button" class="seg__btn is-active" data-hubmode="target" aria-pressed="true">Target</button>
         <button type="button" class="seg__btn" data-hubmode="checkout" aria-pressed="false">Checkout</button>
         <button type="button" class="seg__btn" data-hubmode="game9" aria-pressed="false">Game of 9</button>
+        <button type="button" class="seg__btn" data-hubmode="atw" aria-pressed="false">ATW</button>
+        <button type="button" class="seg__btn" data-hubmode="cricket" aria-pressed="false">Cricket</button>
       </div>
 
       <div class="pane" data-hubpane="target">
@@ -416,6 +433,27 @@
 
         <button type="button" class="btn btn--primary btn--block" id="hub-start-game9">Start practice</button>
       </div>
+
+      <div class="pane" data-hubpane="atw" hidden>
+        <div class="field">
+          <span class="field__label" id="hub-lbl-patwmarks">Marks per number</span>
+          <div class="seg" role="group" aria-labelledby="hub-lbl-patwmarks">
+            <button type="button" class="seg__btn is-active" data-hubatwmarks="1" aria-pressed="true">1 mark</button>
+            <button type="button" class="seg__btn" data-hubatwmarks="3" aria-pressed="false">3 marks</button>
+          </div>
+          <span class="field__hint">Throw 1→20 then the bull. With 3 marks, any segment counts toward closing each number.</span>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--block" id="hub-start-atw">Start practice</button>
+      </div>
+
+      <div class="pane" data-hubpane="cricket" hidden>
+        <div class="field">
+          <span class="field__hint" style="display:block">Close 20 down to 15 and the bull. Solo: points score on darts thrown at numbers you have already closed — clear the board in as few darts as you can.</span>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--block" id="hub-start-cricket">Start practice</button>
+      </div>
     </section>
 
     <div class="home-col">
@@ -439,7 +477,7 @@
             <svg class="od-icon" style="--od-icon-size:2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
           </span>
           <span class="empty__title">Nothing logged yet</span>
-          <span class="empty__body">Finish a target, checkout, or Game of 9 session and it lands here with your hit rate, dart count, or cleared targets.</span>
+          <span class="empty__body">Finish a target, checkout, Game of 9, ATW, or cricket session and it lands here with your hit rate, dart count, or cleared targets.</span>
         </div>
         <div class="tablewrap" id="hub-recent-wrap">
           <table class="rtable">
@@ -491,7 +529,7 @@
       <div class="od-stat">
         <span class="stat__value" id="st-practice">—</span>
         <span class="stat__label">Practice sessions</span>
-        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout and Game of 9</span>
+        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, Game of 9, ATW, Cricket</span>
       </div>
       <div class="od-stat">
         <span class="stat__value" id="st-avg">—</span>

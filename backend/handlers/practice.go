@@ -18,8 +18,15 @@ var (
 	practiceGames = make(map[string]*engine.X01GameState)
 	targetGames   = make(map[string]*TargetPracticeState)
 	game9Games    = make(map[string]*Game9PracticeState)
+	atwGames      = make(map[string]*engine.AtwGameState)
+	cricketGames  = make(map[string]*cricketDrillSession)
 	practiceMu    sync.RWMutex
 )
+
+// SegmentThrowRequest is one dart of a segment-throwing drill.
+type SegmentThrowRequest struct {
+	Segment string `json:"segment"`
+}
 
 type StartCheckoutPracticeRequest struct {
 	StartingScore int `json:"starting_score"`
@@ -424,4 +431,247 @@ func (s *Game9PracticeState) ThrowHit(hit bool) {
 		s.Streak = 0
 		s.Message = fmt.Sprintf("Miss — %s count back to zero.", game9TargetName(target))
 	}
+}
+
+/* ---------- around the world drill ---------- */
+
+type StartAtwPracticeRequest struct {
+	MarksPer int `json:"marks_per"`
+}
+
+// AtwPracticeState is the render shape of a solo around the world drill:
+// the engine race lives in an AtwGameState, this flattens it for the UI.
+type AtwPracticeState struct {
+	MarksPer int      `json:"marks_per"`
+	Progress int      `json:"progress"`
+	Marks    int      `json:"marks"`
+	Target   string   `json:"target"`
+	Hits     int      `json:"hits"`
+	Darts    int      `json:"darts"`
+	Visit    []string `json:"visit"`
+	Finished bool     `json:"finished"`
+	Message  string   `json:"message"`
+}
+
+type AtwPracticeResponse struct {
+	PracticeID string            `json:"practice_id"`
+	State      *AtwPracticeState `json:"state"`
+}
+
+func atwStationLabel(progress int) string {
+	if progress >= 20 {
+		return "Bull"
+	}
+	return strconv.Itoa(progress + 1)
+}
+
+func atwDrillState(g *engine.AtwGameState) *AtwPracticeState {
+	p := g.CurrentTurnPlayer()
+	st := &AtwPracticeState{
+		MarksPer: g.MarksPer,
+		Progress: p.Progress,
+		Marks:    p.Marks,
+		Target:   atwStationLabel(p.Progress),
+		Hits:     p.Hits,
+		Darts:    len(p.History) + len(p.TurnDarts),
+		Visit:    []string{},
+		Finished: g.IsOver,
+	}
+	for _, r := range p.TurnDarts {
+		st.Visit = append(st.Visit, r.Label)
+	}
+	if g.IsOver {
+		st.Message = fmt.Sprintf("Board cleared — %d darts.", st.Darts)
+	}
+	return st
+}
+
+func StartAtwPractice(w http.ResponseWriter, r *http.Request) {
+	var req StartAtwPracticeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	player := &engine.AtwPlayer{ID: uuid.New().String(), Name: "You"}
+	game := engine.NewAtwGame([]*engine.AtwPlayer{player}, req.MarksPer)
+
+	pid := uuid.New().String()
+	practiceMu.Lock()
+	atwGames[pid] = game
+	practiceMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: pid, State: atwDrillState(game)})
+}
+
+func AtwPracticeThrow(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := atwGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		http.Error(w, "practice session not found", http.StatusNotFound)
+		return
+	}
+
+	var req SegmentThrowRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	ended := false
+	if !game.IsOver {
+		seg, err := engine.ParseSegment(req.Segment)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		game.Throw(seg)
+		p := game.CurrentTurnPlayer()
+		if !game.IsOver && p.DartsUsed >= 3 {
+			game.EndTurn()
+			ended = true
+		}
+	}
+
+	st := atwDrillState(game)
+	if st.Message == "" && ended {
+		st.Message = "Visit complete — next dart opens a new visit."
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: id, State: st})
+}
+
+/* ---------- cricket drill ---------- */
+
+type StartCricketPracticeRequest struct{}
+
+// cricketDrillSession wraps the solo cricket engine with the drill's own
+// tally: points are thrown at numbers already closed, since a solo board
+// has no opponent marks to score against.
+type cricketDrillSession struct {
+	game   *engine.CricketGameState
+	points int
+	darts  int
+}
+
+type CricketPracticeState struct {
+	Marks    map[string]int  `json:"marks"`
+	Opens    map[string]bool `json:"opens"`
+	Closed   int             `json:"closed"`
+	Points   int             `json:"points"`
+	Darts    int             `json:"darts"`
+	Visit    []string        `json:"visit"`
+	Finished bool            `json:"finished"`
+	Message  string          `json:"message"`
+}
+
+type CricketPracticeResponse struct {
+	PracticeID string                `json:"practice_id"`
+	State      *CricketPracticeState `json:"state"`
+}
+
+func cricketDrillState(g *engine.CricketGameState, s *cricketDrillSession) *CricketPracticeState {
+	p := g.CurrentTurnPlayer()
+	st := &CricketPracticeState{
+		Marks:    make(map[string]int, len(engine.CricketNumbers)),
+		Opens:    make(map[string]bool, len(engine.CricketNumbers)),
+		Points:   s.points,
+		Darts:    s.darts,
+		Visit:    []string{},
+		Finished: g.IsOver,
+	}
+	for _, n := range engine.CricketNumbers {
+		key := strconv.Itoa(n)
+		st.Marks[key] = p.Marks[n]
+		st.Opens[key] = p.Opens[n]
+		if p.Opens[n] {
+			st.Closed++
+		}
+	}
+	for _, r := range p.TurnDarts {
+		st.Visit = append(st.Visit, r.Label)
+	}
+	if g.IsOver {
+		st.Message = fmt.Sprintf("Board cleared — %d darts, %d points.", s.darts, s.points)
+	}
+	return st
+}
+
+func StartCricketPractice(w http.ResponseWriter, r *http.Request) {
+	var req StartCricketPracticeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	player := &engine.CricketPlayer{ID: uuid.New().String(), Name: "You"}
+	game := engine.NewCricketGame([]*engine.CricketPlayer{player})
+	s := &cricketDrillSession{game: game}
+
+	pid := uuid.New().String()
+	practiceMu.Lock()
+	cricketGames[pid] = s
+	practiceMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: pid, State: cricketDrillState(game, s)})
+}
+
+func CricketPracticeThrow(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	s, ok := cricketGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		http.Error(w, "practice session not found", http.StatusNotFound)
+		return
+	}
+
+	var req SegmentThrowRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	ended := false
+	if !s.game.IsOver {
+		seg, err := engine.ParseSegment(req.Segment)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		game := s.game
+		p := game.CurrentTurnPlayer()
+		val := seg.Value
+		alreadyOpen := p.Opens[val]
+		marksBefore := p.Marks[val]
+
+		game.Throw(seg)
+		s.darts++
+		if engine.IsCricketNumber(val) {
+			if alreadyOpen {
+				s.points += engine.SegmentScore(seg)
+			} else if marksBefore < 3 && p.Marks[val] >= 3 {
+				s.points += (p.Marks[val] - 3) * val
+			}
+		}
+		if !game.IsOver && p.DartsUsed >= 3 {
+			game.EndTurn()
+			ended = true
+		}
+	}
+
+	st := cricketDrillState(s.game, s)
+	if st.Message == "" && ended {
+		st.Message = "Visit complete — next dart opens a new visit."
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: id, State: st})
 }
