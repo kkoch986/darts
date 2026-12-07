@@ -1,44 +1,31 @@
-// Empty service worker - can be expanded later for caching (rev 26)
-self.addEventListener('install', (event) => {
-  // Skip waiting to activate immediately after install
+// Network-first service worker: every same-origin GET is revalidated against
+// the server so a new deploy reaches the browser on the next reload; the
+// cache is only used when the device is offline.
+const CACHE = "darts-pwa-cache";
+
+self.addEventListener("install", () => {
   self.skipWaiting();
-  
-  // Pre-cache files
-  event.waitUntil(
-    caches.open('darts-pwa-cache').then((cache) => {
-      return cache.addAll([
-        '/',
-        '/index.html',
-        '/app.js',
-        '/styles.css'
-      ]);
-    })
-  );
 });
 
-self.addEventListener('activate', (event) => {
-  // Claim clients immediately
+self.addEventListener("activate", (event) => {
   self.clients.claim();
-  
-  // Clean up old caches
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== 'darts-pwa-cache') {
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
+    caches.keys().then((names) =>
+      Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n)))
+    )
   );
 });
 
-self.addEventListener('fetch', (event) => {
-  // Serve from cache if available, otherwise fetch
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET" || !req.url.startsWith(self.location.origin)) return;
   event.respondWith(
-    caches.match(event.request).then((response) => {
-      return response || fetch(event.request);
-    })
+    fetch(req, { cache: "no-cache" })
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        return res;
+      })
+      .catch(() => caches.match(req).then((r) => r || Response.error()))
   );
 });
