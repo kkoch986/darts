@@ -448,6 +448,7 @@ type AtwPracticeState struct {
 	Target   string   `json:"target"`
 	Hits     int      `json:"hits"`
 	Darts    int      `json:"darts"`
+	Visits   int      `json:"visits"`
 	Visit    []string `json:"visit"`
 	Finished bool     `json:"finished"`
 	Message  string   `json:"message"`
@@ -474,6 +475,9 @@ func atwDrillState(g *engine.AtwGameState) *AtwPracticeState {
 		Target:   atwStationLabel(p.Progress),
 		Hits:     p.Hits,
 		Darts:    len(p.History) + len(p.TurnDarts),
+		// The engine commits every visit (EndTurn, or the winning dart), so
+		// the committed list is the drill's running visit count.
+		Visits:   len(g.Visits),
 		Visit:    []string{},
 		Finished: g.IsOver,
 	}

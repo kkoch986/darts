@@ -3029,17 +3029,21 @@
           <div class="summary__row"><dt>Best hit streak</dt><dd>${g.best}</dd></div>
         </dl>`;
     } else if (g.practice === "atw") {
+      const visits = Number(g.visits) || 0;
+      const rate = g.darts ? Math.round((g.hits / g.darts) * 100) : 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · ATW",
         label: `${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`,
         result: "Cleared",
-        stat: `${g.darts} darts`,
+        stat: `${g.darts} darts · ${visits} visits`,
       });
       summaryHtml = `
         <dl class="summary">
           <div class="summary__row"><dt>Mode</dt><dd>${Number(g.marks_per) === 3 ? "3 marks per number" : "1 mark per number"}</dd></div>
           <div class="summary__row"><dt>Result</dt><dd>Board cleared</dd></div>
           <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
+          <div class="summary__row"><dt>Visits</dt><dd>${visits}</dd></div>
+          <div class="summary__row"><dt>Hit rate</dt><dd>${rate}% · ${g.hits} hits</dd></div>
         </dl>`;
     } else {
       recent.unshift({
