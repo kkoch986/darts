@@ -308,7 +308,6 @@
     len: 1,
     practice: "target",
     darts: 20,
-    g9variant: "cricket",
     atwMarks: 1,
     pAtwMarks: 1,
     slots: [
@@ -357,7 +356,6 @@
   /* practice hub quick start */
   let hubMode = "target";
   let hubDarts = 20;
-  let hubG9Variant = "cricket";
   let hubAtwMarks = 1;
 
   /* profile identity (display name shown in greeting, chip, and profile page) */
@@ -708,16 +706,7 @@
           fill: ((s.closed || 0) / 7) * 100,
         };
       }
-      const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
-      const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
-      const target = seq[idx];
-      return {
-        title: `Game of 9 · ${s.variant === "501" ? "501 order" : "Cricket order"}`,
-        meta: target === "bull"
-          ? `Bull · ${s.bullStreak || 0} of 3 rounds in a row`
-          : `${g9TargetName(target)} · ${s.streak || 0} of 9 in a row`,
-        fill: (idx / seq.length) * 100,
-      };
+      return { title: "Practice session", meta: "", fill: 0 };
     }
     const firstTo = Math.ceil(g.len / 2);
     const played = g.legsWon[0] + g.legsWon[1];
@@ -737,8 +726,7 @@
       return g.practice === "target" ? "Target"
         : g.practice === "checkout" ? "Checkout"
           : g.practice === "atw" ? "ATW"
-            : g.practice === "cricket" ? "Cricket"
-              : "Game of 9";
+            : "Cricket";
     }
     return g.game === "cricket" ? "Cricket" : g.game === "atw" ? "Around the world" : `01 · ${g.starting}`;
   };
@@ -915,35 +903,6 @@
     return typeOf(r) === "Practice · Checkout" && m ? Number(m[1]) : null;
   };
   const clearDartsOf = (r) => (r.result === "Cleared" ? checkoutDartsOf(r) : null);
-  const g9Rows = () => practiceRows().filter((r) => typeOf(r) === "Practice · Game of 9");
-  const g9TargetsOf = (r) => {
-    if (Number.isFinite(r.targets) && r.targets > 0) return r.targets;
-    const m = /·\s*(\d+)\s*targets?/i.exec(String(r.label));
-    return m ? Number(m[1]) : null;
-  };
-  const g9VariantOf = (r) => (r.variant === "501" || /^501\b/.test(String(r.label)) ? "501" : "Cricket");
-  const g9ClearedOf = (r) => {
-    if (Number.isFinite(r.cleared)) return r.cleared;
-    const targets = g9TargetsOf(r);
-    if (r.result === "Cleared") return targets;
-    const stopped = /^Stopped at (.+)$/.exec(String(r.result));
-    if (!stopped) return null;
-    const order = g9VariantOf(r) === "501"
-      ? Array.from({ length: 20 }, (_, i) => String(i + 1)).concat("Bull")
-      : ["20", "19", "18", "17", "16", "15", "Bull"];
-    const idx = order.indexOf(stopped[1]);
-    return idx >= 0 ? idx : null;
-  };
-  const g9DartsOf = (r) => {
-    if (Number.isFinite(r.darts)) return r.darts;
-    const m = /(\d+)\s*dart/.exec(String(r.stat));
-    return m ? Number(m[1]) : null;
-  };
-  const g9PctOf = (r) => {
-    const targets = g9TargetsOf(r);
-    const cleared = g9ClearedOf(r);
-    return targets && Number.isFinite(cleared) ? (cleared / targets) * 100 : null;
-  };
 
   function renderHubRecent() {
     if (!$("#hub-recent-body")) return;
@@ -1390,7 +1349,7 @@
     $("#st-matches").textContent = String(matches.length);
     $("#st-matches-note").textContent = matches.length ? "01, Cricket and Around the world" : "Finish one to start the count";
     $("#st-practice").textContent = String(practice.length);
-    $("#st-practice-note").textContent = practice.length ? "Target, Checkout and Game of 9" : "Finish one to start the count";
+    $("#st-practice-note").textContent = practice.length ? "Target, Checkout, ATW and Cricket" : "Finish one to start the count";
 
     let bestAvg = null, bestAvgFrom = "";
     matches.forEach((r) => {
@@ -1474,27 +1433,6 @@
       dotClassOf: (r) => (r.result === "Cleared" ? "" : "trend__dot--miss"),
     }) > 0;
     toggleCard("#st-checkout-empty", "#st-checkout-body", hasCheckouts);
-
-    /* Game of 9 — sessions, clear rate, darts and targets cleared */
-    const g9 = g9Rows();
-    const g9Cleared = g9.filter((r) => r.result === "Cleared");
-    const g9Darts = statValues(g9, g9DartsOf);
-    const g9Fastest = statValues(g9Cleared, g9DartsOf)
-      .reduce((best, x) => (best === null || x.v < best.v ? x : best), null);
-    setText("#st-g9-sessions", String(g9.length));
-    setText("#st-g9-cleared", String(g9Cleared.length));
-    setText("#st-g9-rate", g9.length
-      ? fmtPct((g9Cleared.length / g9.length) * 100) : "—");
-    setText("#st-g9-fastest", g9Fastest
-      ? `${g9Fastest.v} darts · ${g9VariantOf(g9Fastest.r)}` : "—");
-    setText("#st-g9-darts", g9Darts.length
-      ? `${fmt1(g9Darts.reduce((sum, x) => sum + x.v, 0) / g9Darts.length)} darts`
-      : "—");
-    setText("#st-g9-targets", fmt1(statMean(g9, g9ClearedOf)));
-    const hasG9 = fillTrend("#st-g9-chart", "#st-g9-hint", g9, g9PctOf, {
-      format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Game of 9 targets cleared",
-    }) > 0;
-    toggleCard("#st-g9-empty", "#st-g9-body", hasG9);
 
     /* all results */
     $("#st-results-empty").hidden = recent.length > 0;
@@ -1587,16 +1525,9 @@
       } else if (g.practice === "atw") {
         title = `ATW drill · ${Number(s.marks_per) === 3 ? "3 marks" : "1 mark"} per number`;
         rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.progress || 0} / 21 stations · at ${esc(s.target || "—")}</dd></div>`;
-      } else if (g.practice === "cricket") {
+      } else {
         title = "Cricket drill · clear the board";
         rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.closed || 0} / 7 closed · ${s.points || 0} points</dd></div>`;
-      } else {
-        const seq = Array.isArray(s.seq) && s.seq.length ? s.seq : g9Seq(s.variant);
-        const idx = Math.max(0, Math.min(seq.length, Number(s.idx) || 0));
-        title = `Game of 9 · ${s.variant === "501" ? "501 order" : "Cricket order"}`;
-        rows = `
-          <div class="summary__row"><dt>Targets cleared</dt><dd>${idx} / ${seq.length}</dd></div>
-          <div class="summary__row"><dt>Now</dt><dd>${esc(g9TargetName(seq[idx] || "bull"))}${idx >= seq.length ? " · complete" : ""}</dd></div>`;
       }
       rows += `<div class="summary__row"><dt>Started</dt><dd>${timeAgo(g.startedAt)}</dd></div>`;
     } else {
@@ -1671,12 +1602,6 @@
     }
   }
 
-  /* Game of 9 · A-Z Darts practice routine — full pie, 9 in a row, bull by rounds */
-  const G9_CRICKET = ["20", "19", "18", "17", "16", "15", "bull"];
-  const G9_501 = Array.from({ length: 20 }, (_, i) => String(i + 1)).concat("bull");
-  const g9Seq = (variant) => (variant === "501" ? G9_501.slice() : G9_CRICKET.slice());
-  const g9TargetName = (t) => (t === "bull" ? "Bull" : t);
-
   async function startTargetPractice(target, darts) {
     try {
       const resp = await apiJSON("/practice/target", {
@@ -1698,19 +1623,6 @@
       });
       if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
       launchPractice({ kind: "practice", practice: "checkout", id: resp.practice_id, score, startedAt: Date.now(), visits: 0, state: resp.state });
-    } catch (err) {
-      toast(err.message || "Practice could not be started.");
-    }
-  }
-
-  async function startGame9Practice(variant) {
-    try {
-      const resp = await apiJSON("/practice/game9", {
-        method: "POST",
-        body: JSON.stringify({ variant }),
-      });
-      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
-      launchPractice({ kind: "practice", practice: "game9", id: resp.practice_id, startedAt: Date.now(), state: resp.state });
     } catch (err) {
       toast(err.message || "Practice could not be started.");
     }
@@ -1746,8 +1658,7 @@
     if (state.practice === "target") await startTargetPractice($("#target-select").value, state.darts);
     else if (state.practice === "checkout") await startCheckoutPractice(Number($("#checkout-select").value));
     else if (state.practice === "atw") await startAtwPractice(state.pAtwMarks);
-    else if (state.practice === "cricket") await startCricketPractice();
-    else await startGame9Practice(state.g9variant);
+    else await startCricketPractice();
   }
 
   function launchPractice(entry) {
@@ -1762,8 +1673,7 @@
     if (hubMode === "target") await startTargetPractice($("#hub-target-select").value, hubDarts);
     else if (hubMode === "checkout") await startCheckoutPractice(Number($("#hub-checkout-select").value));
     else if (hubMode === "atw") await startAtwPractice(hubAtwMarks);
-    else if (hubMode === "cricket") await startCricketPractice();
-    else await startGame9Practice(hubG9Variant);
+    else await startCricketPractice();
   }
 
   /* ---------- play view: state shaping ---------- */
@@ -1989,8 +1899,7 @@
     g.practice === "target" ? `Target practice · ${targetName(g.target)}`
       : g.practice === "checkout" ? `Checkout practice · ${g.score}`
         : g.practice === "atw" ? `ATW drill · ${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`
-          : g.practice === "cricket" ? "Cricket drill · clear the board"
-            : `Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}`;
+          : "Cricket drill · clear the board";
 
   const currentPlay = () => {
     if (!playId) return null;
@@ -2104,74 +2013,6 @@
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       ${padSection()}`;
-  }
-
-  function game9Html(g) {
-    const seq = g.seq;
-    const total = seq.length;
-    const idx = Math.max(0, Math.min(total, g.idx));
-    const target = seq[Math.min(idx, total - 1)];
-    const isBull = target === "bull";
-    const need = isBull ? 3 : 9;
-    const filled = isBull ? g.bullStreak : g.streak;
-    const pct = total ? Math.round((idx / total) * 100) : 0;
-    const full = g.visit.length >= 3;
-    const slots = [0, 1, 2].map((i) => {
-      const v = g.visit[i];
-      const cls = v === 1 ? " is-hit" : v === 0 ? " is-miss" : "";
-      const inner = v === 1 ? ICON.check : v === 0 ? ICON.cross : "";
-      return `<span class="dslot${cls}" aria-hidden="true">${inner}</span>`;
-    }).join("");
-    const chips = seq.map((t, i) => {
-      const cls = i < idx ? " is-done" : i === idx ? " is-now" : "";
-      return `<span class="g9chip${cls}">${t === "bull" ? "B" : esc(t)}</span>`;
-    }).join("");
-    const pips = Array.from({ length: need }, (_, i) =>
-      `<span class="g9pip${i < filled ? " is-on" : ""}"></span>`).join("");
-    const srVisit = g.visit.length
-      ? g.visit.map((v) => (v ? (isBull ? "bull" : "hit") : "miss")).join(", ")
-      : "no darts yet";
-    const hint = isBull
-      ? "A round counts with at least one bull — outer or inner. Three scoring rounds in a row clear it."
-      : "Any single, double, or treble in the pie counts. A miss restarts the count for this number only.";
-    return `
-      <div class="playhero">
-        <span class="playhero__label">Game of 9 · ${g.variant === "501" ? "501 order" : "Cricket order"}</span>
-        <span class="playhero__big">${isBull ? "Bull" : esc(String(target))}</span>
-        <span class="playhero__route od-nowrap">${isBull ? "1 bull per round · 3 rounds in a row" : "9 consecutive hits · full pie counts"}</span>
-        <div class="playhero__foot">
-          <span class="playhero__sub od-nowrap">Target ${Math.min(idx + 1, total)} of ${total} · ${g.darts} darts thrown</span>
-          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${idx}" aria-label="Targets cleared">
-            <div class="progress__fill" style="width:${pct}%"></div>
-          </div>
-        </div>
-      </div>
-      <div class="playstats">
-        <div class="od-stat"><span class="stat__value">${filled}<span class="stat__unit">/${need}</span></span><span class="stat__label">${isBull ? "Rounds in a row" : "Hits in a row"}</span></div>
-        <div class="od-stat"><span class="stat__value">${g.best}</span><span class="stat__label">Best streak</span></div>
-        <div class="od-stat"><span class="stat__value">${g.darts}</span><span class="stat__label">Darts thrown</span></div>
-        <div class="od-stat"><span class="stat__value">${idx}<span class="stat__unit">/${total}</span></span><span class="stat__label">Targets cleared</span></div>
-      </div>
-      <section class="g9board" aria-label="Game of 9 progress">
-        <div class="g9ladder" aria-hidden="true">${chips}</div>
-        <div class="g9need">
-          <span class="g9need__label">${isBull ? "3 scoring rounds in a row" : "9 consecutive hits"}</span>
-          <div class="g9rail${isBull ? " g9rail--bull" : ""}" role="group" aria-label="${isBull ? "Bull rounds banked" : "Consecutive hits"}">${pips}</div>
-        </div>
-        <p class="g9hint">${hint}</p>
-      </section>
-      <section class="visit" aria-labelledby="visit-h">
-        <div class="visit__head">
-          <h2 class="visit__title" id="visit-h">${isBull ? "This round" : "This visit"}</h2>
-          <span class="visit__idx od-nowrap">${full ? "Visit complete" : `Dart ${g.visit.length + 1} of 3`}</span>
-        </div>
-        <div class="visit__darts">${slots}</div>
-        <span class="sr-only">This visit: ${srVisit}</span>
-        <div class="visit__actions">
-          <button type="button" class="bigbtn bigbtn--hit" data-g9hit data-focus-key="g9hit">${ICON.check}<span>${isBull ? "Bull" : "Hit"}</span></button>
-          <button type="button" class="bigbtn bigbtn--miss" data-g9miss data-focus-key="g9miss">${ICON.cross}<span>${isBull ? "No bull" : "Miss"}</span></button>
-        </div>
-      </section>`;
   }
 
   /* ATW input: the target station is fixed, so only the segment matters.
@@ -2620,8 +2461,7 @@
       : g.practice === "target" ? targetHtml(g)
         : g.practice === "checkout" ? checkoutHtml(g)
           : g.practice === "atw" ? atwDrillHtml(g)
-            : g.practice === "cricket" ? cricketDrillHtml(g)
-              : game9Html(g);
+            : cricketDrillHtml(g);
     if (key) {
       const el = body.querySelector(`[data-focus-key="${key}"]`);
       if (el) el.focus();
@@ -2641,9 +2481,7 @@
               ? `Remaining ${g.remaining}. ${g.current.length >= 3 ? "Visit complete." : `Dart ${g.current.length + 1} of 3.`}`
               : g.practice === "atw"
                 ? `${g.target} · ${g.darts} darts thrown, ${g.progress} stations cleared.`
-                : g.practice === "cricket"
-                  ? `${g.points} points, ${g.closed} of 7 closed.`
-                  : `Game of 9. Target ${g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)])}, ${g.idx} of ${g.seq.length} cleared. ${g.seq[g.idx] === "bull" ? `${g.bullStreak} of 3 scoring rounds in a row.` : `${g.streak} of 9 hits in a row.`}`;
+                : `${g.points} points, ${g.closed} of 7 closed.`;
   }
 
   /* ---------- practice drills: every dart is a backend decision ---------- */
@@ -3050,27 +2888,6 @@
           <div class="summary__row"><dt>Darts used</dt><dd>${g.darts}</dd></div>
           <div class="summary__row"><dt>Route</dt><dd>${esc(routeTxt)}</dd></div>
         </dl>`;
-    } else if (g.practice === "game9") {
-      const complete = g.idx >= g.seq.length;
-      const lastTarget = g9TargetName(g.seq[Math.min(g.idx, g.seq.length - 1)]);
-      const order = g.variant === "501" ? "501 · 1→20→bull" : "Cricket · 20→15→bull";
-      recent.unshift({
-        when: "Just now", at: Date.now(), type: "Practice · Game of 9",
-        label: `${g.variant === "501" ? "501" : "Cricket"} · ${g.seq.length} targets`,
-        result: complete ? "Cleared" : `Stopped at ${lastTarget}`,
-        stat: `${g.darts} darts`,
-        variant: g.variant === "501" ? "501" : "Cricket",
-        targets: g.seq.length,
-        cleared: g.cleared,
-        best: g.best,
-      });
-      summaryHtml = `
-        <dl class="summary">
-          <div class="summary__row"><dt>Order</dt><dd>${order}</dd></div>
-          <div class="summary__row"><dt>Targets cleared</dt><dd>${g.cleared} / ${g.seq.length}</dd></div>
-          <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
-          <div class="summary__row"><dt>Best hit streak</dt><dd>${g.best}</dd></div>
-        </dl>`;
     } else if (g.practice === "atw") {
       const visits = Number(g.visits) || 0;
       const rate = g.darts ? Math.round((g.hits / g.darts) * 100) : 0;
@@ -3296,10 +3113,6 @@
       bindSegGroup($('[data-darts]').parentElement, "data-darts", (val) => { state.darts = Number(val); }, "20");
     }
 
-    if ($('[data-g9variant]')) {
-      bindSegGroup($('[data-g9variant]').parentElement, "data-g9variant", (val) => { state.g9variant = val; }, "cricket");
-    }
-
     if ($('[data-patwmarks]')) {
       bindSegGroup($('[data-patwmarks]').parentElement, "data-patwmarks", (val) => { state.pAtwMarks = Number(val); }, "1");
     }
@@ -3352,10 +3165,6 @@
 
       bindSegGroup($("[data-hubdarts]").parentElement, "data-hubdarts", (val) => { hubDarts = Number(val); }, "20");
 
-      if ($("[data-hubg9variant]")) {
-        bindSegGroup($("[data-hubg9variant]").parentElement, "data-hubg9variant", (val) => { hubG9Variant = val; }, "cricket");
-      }
-
       if ($("[data-hubatwmarks]")) {
         bindSegGroup($("[data-hubatwmarks]").parentElement, "data-hubatwmarks", (val) => { hubAtwMarks = Number(val); }, "1");
       }
@@ -3372,7 +3181,6 @@
       });
       $("#hub-start-target").addEventListener("click", startHubPractice);
       $("#hub-start-checkout").addEventListener("click", startHubPractice);
-      $("#hub-start-game9").addEventListener("click", startHubPractice);
       $("#hub-start-atw").addEventListener("click", startHubPractice);
       $("#hub-start-cricket").addEventListener("click", startHubPractice);
     }
@@ -3461,12 +3269,6 @@
         const m = parseInt(cri.dataset.m || "1");
         submit(k === "b" ? (m === 2 ? "50" : "25")
           : (m === 3 ? `T${k}` : (m === 2 ? `D${k}` : String(k))));
-        return;
-      }
-      const g9 = e.target.closest("[data-g9hit],[data-g9miss]");
-      if (g9) {
-        playMsg = "";
-        drillThrow(g.entry, { hit: g9.hasAttribute("data-g9hit") });
         return;
       }
       const t = e.target.closest("[data-t]");
