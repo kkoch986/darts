@@ -95,6 +95,46 @@ func TestAtwDrillState_BullRounds(t *testing.T) {
 	}
 }
 
+// The drill summary shows the running visit count next to the darts thrown,
+// so the state must report committed visits as the drill progresses.
+func TestAtwDrillStateVisits(t *testing.T) {
+	g := newDrill(t, 1)
+	st := atwDrillState(g)
+	if st.Visits != 0 || st.Darts != 0 || st.Hits != 0 {
+		t.Fatalf("fresh drill: visits = %d, darts = %d, hits = %d, want 0, 0, 0", st.Visits, st.Darts, st.Hits)
+	}
+
+	// Visit 1 on station 1: miss, hit, miss — the visit commits on the third dart.
+	drillThrow(t, g, "5")
+	drillThrow(t, g, "1")
+	drillThrow(t, g, "1")
+	st = atwDrillState(g)
+	if st.Visits != 1 || st.Darts != 3 || st.Hits != 1 {
+		t.Fatalf("after one visit: visits = %d, darts = %d, hits = %d, want 1, 3, 1", st.Visits, st.Darts, st.Hits)
+	}
+
+	// A dart mid-visit does not commit another visit.
+	drillThrow(t, g, "2")
+	st = atwDrillState(g)
+	if st.Visits != 1 || st.Darts != 4 {
+		t.Fatalf("mid-visit: visits = %d, darts = %d, want 1, 4", st.Visits, st.Darts)
+	}
+
+	// Clear stations 3-20 one hit each, then bull the final station.
+	for n := 3; n <= 20; n++ {
+		drillThrow(t, g, strconv.Itoa(n))
+	}
+	drillThrow(t, g, "50")
+	st = atwDrillState(g)
+	if !st.Finished {
+		t.Fatal("drill should be finished after the bull")
+	}
+	// 23 darts: seven committed visits of three plus the winning two-dart visit.
+	if st.Visits != 8 || st.Darts != 23 || st.Hits != 21 {
+		t.Fatalf("finished drill: visits = %d, darts = %d, hits = %d, want 8, 23, 21", st.Visits, st.Darts, st.Hits)
+	}
+}
+
 func TestAtwHeatmap_BullClosesDrill(t *testing.T) {
 	g := newDrill(t, 1)
 	// Clear stations 1-20 with one hit each, then bull the final station.

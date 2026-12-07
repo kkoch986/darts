@@ -1930,6 +1930,7 @@
     const visits = [...(m.atw_visits || []), ...(st.visits || [])];
     return visits.map((v) => ({
       name: (g.players[v.player] && g.players[v.player].short) || "",
+      player: v.player || 0,
       leg: v.leg || 1,
       darts: (v.labels || []).map((l) => dartLabelOf({ label: l })),
       hits: v.hits || 0,
@@ -2226,12 +2227,20 @@
       </aside>`;
   }
 
+  /* Running hit accuracy for the ATW drill: hits so far over darts thrown. */
+  const atwRunRate = (g) => {
+    const darts = Number(g.darts) || 0;
+    return darts ? Math.round(((Number(g.hits) || 0) / darts) * 100) : 0;
+  };
+
   /* Solo around the world: race 1→20 then the bull against your own dart count. */
   function atwDrillHtml(g) {
     const total = 21;
     const idx = Math.max(0, Math.min(total, g.progress));
     const pct = Math.round((idx / total) * 100);
     const marksMode = Number(g.marks_per) === 3;
+    const visits = Number(g.visits) || 0;
+    const rate = atwRunRate(g);
     const visit = g.visit || [];
     const chips = [0, 1, 2].map((i) => {
       const l = visit[i];
@@ -2246,7 +2255,7 @@
         <span class="playhero__big">${esc(g.target)}</span>
         <span class="playhero__route od-nowrap">${marksMode ? "Any segment counts — three marks close a number" : "Any hit on the number moves you on"}</span>
         <div class="playhero__foot">
-          <span class="playhero__sub od-nowrap">Station ${Math.min(idx + 1, total)} of ${total} · ${g.darts} darts thrown</span>
+          <span class="playhero__sub od-nowrap">Station ${Math.min(idx + 1, total)} of ${total} · ${g.darts} darts thrown · ${visits} visit${visits === 1 ? "" : "s"}</span>
           <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${idx}" aria-label="Stations cleared">
             <div class="progress__fill" style="width:${pct}%"></div>
           </div>
@@ -2258,6 +2267,7 @@
           ? `<div class="od-stat"><span class="stat__value">${g.marks}<span class="stat__unit">/3</span></span><span class="stat__label">Marks on ${esc(g.target)}</span></div>`
           : `<div class="od-stat"><span class="stat__value">${g.hits}</span><span class="stat__label">Hits</span></div>`}
         <div class="od-stat"><span class="stat__value">${g.darts}</span><span class="stat__label">Darts thrown</span></div>
+        <div class="od-stat"><span class="stat__value">${rate}<span class="stat__unit">%</span></span><span class="stat__label">Hit rate</span></div>
       </div>
       <section class="visit" aria-labelledby="visit-h">
         <div class="visit__head">
@@ -2714,7 +2724,7 @@
             : g.practice === "checkout"
               ? `Remaining ${g.remaining}. ${g.current.length >= 3 ? "Visit complete." : `Dart ${g.current.length + 1} of 3.`}`
               : g.practice === "atw"
-                ? `${g.target} · ${g.darts} darts thrown, ${g.progress} stations cleared.`
+                ? `${g.target} · ${g.darts} darts thrown, ${Number(g.visits) || 0} visits, ${atwRunRate(g)}% hits, ${g.progress} stations cleared.`
                 : g.practice === "bobs27"
                   ? `Bob's 27: score ${g.score}, at ${g.target}, ${g.hits} hits from ${g.darts} darts.`
                   : `${g.points} points, ${g.closed} of 7 closed.`;
@@ -3070,7 +3080,8 @@
         }</dd></div>
       </dl>`;
     } else if (g.game === "atw") {
-      const pct = (i) => `${atwHitPct(g, i)}% hits · ${g.stats[i].darts} darts`;
+      const visitsOf = (i) => g.history.filter((h) => h.player === i).length;
+      const pct = (i) => `${atwHitPct(g, i)}% hits · ${g.stats[i].darts} darts · ${visitsOf(i)} visits`;
       const marksMode = g.marksPer === 3;
       const best = marksMode
         ? g.history.reduce((mx, h) => Math.max(mx, h.marks || 0), 0)
