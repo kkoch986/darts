@@ -1208,6 +1208,54 @@ body.is-play .tabbar { display: none; }
   font-weight: 700;
 }
 
+/* ATW drill — running visit heatmap beside the main panel */
+.atwplay { display: grid; gap: var(--s5); align-items: start; }
+.atwplay__col { display: grid; gap: var(--s5); min-width: 0; }
+.atwhm {
+  border: 1px solid var(--border-soft);
+  background: rgba(15, 23, 42, 0.45);
+  border-radius: var(--r-md);
+  padding: var(--s4);
+  display: grid; gap: var(--s3);
+  align-content: start;
+}
+.atwhm__rows { display: grid; gap: 6px; }
+.atwhm__row {
+  display: grid; grid-template-columns: 2.25rem minmax(0, 1fr);
+  gap: var(--s2); align-items: center;
+}
+.atwhm__station {
+  font-family: var(--font-display); font-weight: 600;
+  font-size: var(--fs-xs); color: var(--muted); text-align: right;
+}
+.atwhm__cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.atwhm__cell {
+  aspect-ratio: 1; border-radius: 6px;
+  background: transparent; border: 1px dashed var(--border);
+}
+.atwhm__cell.is-hit, .atwhm__cell.is-double { background: var(--emerald-500); border: 1px solid var(--emerald-500); }
+.atwhm__cell.is-single { background: var(--emerald-700); border: 1px solid var(--emerald-700); }
+.atwhm__cell.is-triple { background: var(--emerald-400); border: 1px solid var(--emerald-400); }
+.atwhm__cell.is-miss { background: var(--red-soft); border: 1px solid rgba(248, 113, 113, 0.45); }
+.atwhm__legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+.atwhm__key {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--fs-tiny); color: var(--muted);
+}
+.atwhm__swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--surface-2); }
+.atwhm__swatch.is-hit, .atwhm__swatch.is-double { background: var(--emerald-500); }
+.atwhm__swatch.is-single { background: var(--emerald-700); }
+.atwhm__swatch.is-triple { background: var(--emerald-400); }
+.atwhm__swatch.is-miss { background: var(--red-soft); border: 1px solid rgba(248, 113, 113, 0.45); }
+.atwhm__empty { margin: 0; font-size: var(--fs-xs); color: var(--faint); }
+.atwhm__more { margin: 0; font-size: var(--fs-tiny); color: var(--faint); }
+
+@media (min-width: 960px) {
+  .play__main:has(.atwplay) { max-width: 1060px; }
+  .atwplay { grid-template-columns: minmax(0, 1fr) 17rem; }
+  .atwhm { position: sticky; top: calc(var(--appbar-h) + var(--s4)); }
+}
+
 @media (max-width: 559px) {
   .syncchip__label { display: none; }
   .syncchip { padding: 6px; }
