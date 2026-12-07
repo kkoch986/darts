@@ -2897,7 +2897,8 @@
         const resp = await apiJSON(`/matches/${encodeURIComponent(id)}`);
         m = resp && resp.match;
       } catch { m = null; }
-      if (playId !== id) return; /* the view closed while fetching */
+      /* the user may have navigated away while the state was fetching */
+      if ((location.hash || "") !== `#/play/${id}`) return;
       if (!m) { backFromPlay(); toast("That match is no longer on the server."); return; }
       if (m.status !== "active") { backFromPlay(); toast("That match is already finished."); return; }
       playId = id;

@@ -1,4 +1,4 @@
-// Empty service worker - can be expanded later for caching
+// Empty service worker - can be expanded later for caching (rev 26)
 self.addEventListener('install', (event) => {
   // Skip waiting to activate immediately after install
   self.skipWaiting();
