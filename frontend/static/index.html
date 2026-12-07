@@ -202,7 +202,6 @@
           <div class="seg" role="group" aria-labelledby="lbl-ptype">
             <button type="button" class="seg__btn is-active" data-practice="target" aria-pressed="true">Target</button>
             <button type="button" class="seg__btn" data-practice="checkout" aria-pressed="false">Checkout</button>
-            <button type="button" class="seg__btn" data-practice="game9" aria-pressed="false">Game of 9</button>
             <button type="button" class="seg__btn" data-practice="atw" aria-pressed="false">ATW</button>
             <button type="button" class="seg__btn" data-practice="cricket" aria-pressed="false">Cricket</button>
           </div>
@@ -252,15 +251,6 @@
             <button type="button" class="btn btn--ghost" id="random-checkout">Random</button>
           </div>
           <span class="field__hint">Clear the score in three darts or fewer. Finish on a double or double bull.</span>
-        </div>
-
-        <div class="field" data-pwhen="game9" hidden>
-          <span class="field__label" id="lbl-g9variant">Board order</span>
-          <div class="seg" role="group" aria-labelledby="lbl-g9variant">
-            <button type="button" class="seg__btn is-active" data-g9variant="cricket" aria-pressed="true">Cricket · 20→15</button>
-            <button type="button" class="seg__btn" data-g9variant="501" aria-pressed="false">501 · 1→20</button>
-          </div>
-          <span class="field__hint">9 consecutive hits per number — the full pie counts. Bull: 1 per round for 3 rounds in a row.</span>
         </div>
 
         <div class="field" data-pwhen="atw" hidden>
@@ -330,7 +320,7 @@
   <section class="hero" aria-labelledby="hub-title">
     <p class="hero__eyebrow">Practice</p>
     <h1 class="hero__title" id="hub-title">Sharpen one thing at a time</h1>
-    <p class="hero__sub">Rehearse a single segment until it's automatic, drill checkouts until the routes come without thinking, or run the Game of 9 for full-pie grouping.</p>
+    <p class="hero__sub">Rehearse a single segment until it's automatic, or drill checkouts until the routes come without thinking.</p>
 
     <div class="statstrip od-grid" role="group" aria-label="Your practice bests">
       <div class="od-stat">
@@ -362,7 +352,6 @@
       <div class="seg seg--mode" role="group" aria-label="Practice mode">
         <button type="button" class="seg__btn is-active" data-hubmode="target" aria-pressed="true">Target</button>
         <button type="button" class="seg__btn" data-hubmode="checkout" aria-pressed="false">Checkout</button>
-        <button type="button" class="seg__btn" data-hubmode="game9" aria-pressed="false">Game of 9</button>
         <button type="button" class="seg__btn" data-hubmode="atw" aria-pressed="false">ATW</button>
         <button type="button" class="seg__btn" data-hubmode="cricket" aria-pressed="false">Cricket</button>
       </div>
@@ -421,19 +410,6 @@
         <button type="button" class="btn btn--primary btn--block" id="hub-start-checkout">Start practice</button>
       </div>
 
-      <div class="pane" data-hubpane="game9" hidden>
-        <div class="field">
-          <span class="field__label" id="hub-lbl-g9variant">Board order</span>
-          <div class="seg" role="group" aria-labelledby="hub-lbl-g9variant">
-            <button type="button" class="seg__btn is-active" data-hubg9variant="cricket" aria-pressed="true">Cricket · 20→15</button>
-            <button type="button" class="seg__btn" data-hubg9variant="501" aria-pressed="false">501 · 1→20</button>
-          </div>
-          <span class="field__hint">9 consecutive hits per number — the full pie counts. Bull: 1 per round for 3 rounds in a row.</span>
-        </div>
-
-        <button type="button" class="btn btn--primary btn--block" id="hub-start-game9">Start practice</button>
-      </div>
-
       <div class="pane" data-hubpane="atw" hidden>
         <div class="field">
           <span class="field__label" id="hub-lbl-patwmarks">Marks per number</span>
@@ -477,7 +453,7 @@
             <svg class="od-icon" style="--od-icon-size:2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
           </span>
           <span class="empty__title">Nothing logged yet</span>
-          <span class="empty__body">Finish a target, checkout, Game of 9, ATW, or cricket session and it lands here with your hit rate, dart count, or cleared targets.</span>
+          <span class="empty__body">Finish a target, checkout, ATW, or cricket session and it lands here with your hit rate or dart count.</span>
         </div>
         <div class="tablewrap" id="hub-recent-wrap">
           <table class="rtable">
@@ -529,7 +505,7 @@
       <div class="od-stat">
         <span class="stat__value" id="st-practice">—</span>
         <span class="stat__label">Practice sessions</span>
-        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, Game of 9, ATW, Cricket</span>
+        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, ATW, Cricket</span>
       </div>
       <div class="od-stat">
         <span class="stat__value" id="st-avg">—</span>
@@ -647,31 +623,6 @@
         </dl>
         <div class="trend" id="st-checkout-chart"></div>
         <p class="trend__hint" id="st-checkout-hint" hidden>Darts used per attempt; amber points stopped short.</p>
-      </div>
-    </section>
-
-    <!-- ============ GAME OF 9 ============ -->
-    <section class="panel stats-card" aria-labelledby="st-g9-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-g9-title">Game of 9 · targets cleared</h3>
-      </div>
-      <div class="empty" id="st-g9-empty" hidden>
-        <span class="empty__title">No Game of 9 sessions</span>
-        <span class="empty__body">Targets cleared and darts used appear here after a session.</span>
-      </div>
-      <div class="stats-card__body" id="st-g9-body" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Sessions</dt><dd id="st-g9-sessions">—</dd></div>
-          <div><dt>Cleared</dt><dd id="st-g9-cleared">—</dd></div>
-          <div><dt>Clear rate</dt><dd id="st-g9-rate">—</dd></div>
-        </dl>
-        <dl class="summary">
-          <div class="summary__row"><dt>Fastest clear</dt><dd id="st-g9-fastest">—</dd></div>
-          <div class="summary__row"><dt>Avg darts</dt><dd id="st-g9-darts">—</dd></div>
-          <div class="summary__row"><dt>Avg targets cleared</dt><dd id="st-g9-targets">—</dd></div>
-        </dl>
-        <div class="trend" id="st-g9-chart"></div>
-        <p class="trend__hint" id="st-g9-hint" hidden>Share of targets cleared; Cricket 7, 501 21.</p>
       </div>
     </section>
 

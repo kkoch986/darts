@@ -78,8 +78,6 @@ func Setup() http.Handler {
 			r.Post("/checkout/{id}/throw", handlers.CheckoutPracticeThrow)
 			r.Post("/target", handlers.StartTargetPractice)
 			r.Post("/target/{id}/throw", handlers.TargetPracticeThrow)
-			r.Post("/game9", handlers.StartGame9Practice)
-			r.Post("/game9/{id}/throw", handlers.Game9PracticeThrow)
 			r.Post("/atw", handlers.StartAtwPractice)
 			r.Post("/atw/{id}/throw", handlers.AtwPracticeThrow)
 			r.Post("/cricket", handlers.StartCricketPractice)
