@@ -439,19 +439,28 @@ type StartAtwPracticeRequest struct {
 	MarksPer int `json:"marks_per"`
 }
 
+// AtwHeatVisit is one row of the drill heatmap: the station the visit was
+// thrown at plus up to three dart results. In 1-mark mode results are
+// "hit"/"miss"; in 3-mark mode they are "single"/"double"/"triple"/"miss".
+type AtwHeatVisit struct {
+	Station string   `json:"station"`
+	Results []string `json:"results"`
+}
+
 // AtwPracticeState is the render shape of a solo around the world drill:
 // the engine race lives in an AtwGameState, this flattens it for the UI.
 type AtwPracticeState struct {
-	MarksPer int      `json:"marks_per"`
-	Progress int      `json:"progress"`
-	Marks    int      `json:"marks"`
-	Target   string   `json:"target"`
-	Hits     int      `json:"hits"`
-	Darts    int      `json:"darts"`
-	Visits   int      `json:"visits"`
-	Visit    []string `json:"visit"`
-	Finished bool     `json:"finished"`
-	Message  string   `json:"message"`
+	MarksPer int            `json:"marks_per"`
+	Progress int            `json:"progress"`
+	Marks    int            `json:"marks"`
+	Target   string         `json:"target"`
+	Hits     int            `json:"hits"`
+	Darts    int            `json:"darts"`
+	Visits   int            `json:"visits"`
+	Visit    []string       `json:"visit"`
+	Heatmap  []AtwHeatVisit `json:"heatmap"`
+	Finished bool           `json:"finished"`
+	Message  string         `json:"message"`
 }
 
 type AtwPracticeResponse struct {
@@ -464,6 +473,56 @@ func atwStationLabel(progress int) string {
 		return "Bull"
 	}
 	return strconv.Itoa(progress + 1)
+}
+
+// atwHeatmap replays the drill's darts and groups them into visits of three,
+// one heatmap row each. The in-progress visit is the final row.
+func atwHeatmap(g *engine.AtwGameState) []AtwHeatVisit {
+	p := g.CurrentTurnPlayer()
+	darts := make([]engine.Segment, 0, len(p.History)+len(p.TurnDarts))
+	for _, r := range p.History {
+		darts = append(darts, r.Segment)
+	}
+	for _, r := range p.TurnDarts {
+		darts = append(darts, r.Segment)
+	}
+
+	rows := make([]AtwHeatVisit, 0, (len(darts)+2)/3)
+	progress, marks := 0, 0
+	for i, seg := range darts {
+		if i%3 == 0 {
+			rows = append(rows, AtwHeatVisit{Station: atwStationLabel(progress)})
+		}
+		result := "miss"
+		if engine.AtwHit(seg, progress) {
+			result = "hit"
+			if g.MarksPer == 3 {
+				switch seg.Type {
+				case engine.Double:
+					result = "double"
+				case engine.Triple:
+					result = "triple"
+				default:
+					// singles and any bull at the final station score one mark
+					result = "single"
+				}
+			}
+			if g.MarksPer != 3 {
+				progress++
+			} else if seg.Type == engine.OuterBull || seg.Type == engine.Bullseye {
+				// a bull always closes out the station
+				progress, marks = progress+1, 0
+			} else {
+				marks += engine.MarksForSegment(seg)
+				if marks >= 3 {
+					progress, marks = progress+1, 0
+				}
+			}
+		}
+		row := &rows[len(rows)-1]
+		row.Results = append(row.Results, result)
+	}
+	return rows
 }
 
 func atwDrillState(g *engine.AtwGameState) *AtwPracticeState {
@@ -479,6 +538,7 @@ func atwDrillState(g *engine.AtwGameState) *AtwPracticeState {
 		// the committed list is the drill's running visit count.
 		Visits:   len(g.Visits),
 		Visit:    []string{},
+		Heatmap:  atwHeatmap(g),
 		Finished: g.IsOver,
 	}
 	for _, r := range p.TurnDarts {

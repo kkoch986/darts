@@ -1,0 +1,92 @@
+package handlers
+
+import (
+	"reflect"
+	"strconv"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ken/darts-backend/engine"
+)
+
+func newDrill(t *testing.T, marksPer int) *engine.AtwGameState {
+	t.Helper()
+	player := &engine.AtwPlayer{ID: uuid.New().String(), Name: "You"}
+	return engine.NewAtwGame([]*engine.AtwPlayer{player}, marksPer)
+}
+
+func drillThrow(t *testing.T, g *engine.AtwGameState, label string) {
+	t.Helper()
+	seg, err := engine.ParseSegment(label)
+	if err != nil {
+		t.Fatalf("parse %s: %v", label, err)
+	}
+	if err := g.Throw(seg); err != nil {
+		t.Fatalf("throw %s: %v", label, err)
+	}
+	if p := g.CurrentTurnPlayer(); p.DartsUsed >= 3 {
+		g.EndTurn()
+	}
+}
+
+func TestAtwHeatmap_OneMarkMode(t *testing.T) {
+	g := newDrill(t, 1)
+	// Visit 1 on station 1: miss, hit, miss.
+	drillThrow(t, g, "5")
+	drillThrow(t, g, "1")
+	drillThrow(t, g, "1")
+	// Visit 2 opens on station 2 with one dart thrown so far.
+	drillThrow(t, g, "2")
+
+	want := []AtwHeatVisit{
+		{Station: "1", Results: []string{"miss", "hit", "miss"}},
+		{Station: "2", Results: []string{"hit"}},
+	}
+	got := atwHeatmap(g)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("heatmap = %+v, want %+v", got, want)
+	}
+}
+
+func TestAtwHeatmap_ThreeMarkMode(t *testing.T) {
+	g := newDrill(t, 3)
+	// Treble closes station 1 immediately; the double then lands on station 2.
+	drillThrow(t, g, "T1")
+	drillThrow(t, g, "D2")
+	drillThrow(t, g, "0")
+
+	want := []AtwHeatVisit{
+		{Station: "1", Results: []string{"triple", "double", "miss"}},
+	}
+	got := atwHeatmap(g)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("heatmap = %+v, want %+v", got, want)
+	}
+}
+
+func TestAtwHeatmap_BullClosesDrill(t *testing.T) {
+	g := newDrill(t, 1)
+	// Clear stations 1-20 with one hit each, then bull the final station.
+	for n := 1; n <= 20; n++ {
+		drillThrow(t, g, strconv.Itoa(n))
+	}
+	drillThrow(t, g, "50")
+
+	if !g.IsOver {
+		t.Fatal("drill should be over after the bull")
+	}
+	// 21 darts in visits of three: the bull shares its row with stations 19
+	// and 20, which is the station that visit opened on.
+	rows := atwHeatmap(g)
+	if len(rows) != 7 {
+		t.Fatalf("heatmap rows = %d, want 7", len(rows))
+	}
+	last := rows[len(rows)-1]
+	if last.Station != "19" {
+		t.Fatalf("last row station = %q, want 19", last.Station)
+	}
+	if !reflect.DeepEqual(last.Results, []string{"hit", "hit", "hit"}) {
+		t.Fatalf("last row results = %v, want [hit hit hit]", last.Results)
+	}
+}

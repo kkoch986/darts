@@ -2202,6 +2202,44 @@
       </section>`;
   }
 
+  /* Running heatmap: one row per visit, three square cells colour-coded by
+     dart result. Newest first so the row being played is always on top. */
+  function atwHeatmapHtml(g) {
+    const rows = g.heatmap || [];
+    const marks3 = Number(g.marks_per) === 3;
+    const key = (cls, label) => `<span class="atwhm__key"><span class="atwhm__swatch ${cls}" aria-hidden="true"></span>${label}</span>`;
+    const legend = marks3
+      ? key("is-single", "1 mark") + key("is-double", "2 marks") + key("is-triple", "3 marks") + key("is-miss", "Miss")
+      : key("is-hit", "Hit") + key("is-miss", "Miss");
+    const shown = rows.slice(-12).reverse();
+    const body = shown.length
+      ? shown.map((r) => {
+          const res = r.results || [];
+          const cells = [0, 1, 2].map((i) =>
+            res[i]
+              ? `<span class="atwhm__cell is-${res[i]}" aria-hidden="true"></span>`
+              : `<span class="atwhm__cell" aria-hidden="true"></span>`).join("");
+          const sr = res.length ? res.join(", ") : "no darts yet";
+          return `<div class="atwhm__row">
+            <span class="atwhm__station" aria-hidden="true">${esc(r.station)}</span>
+            <span class="atwhm__cells" role="img" aria-label="Station ${esc(r.station)}: ${esc(sr)}">${cells}</span>
+          </div>`;
+        }).join("")
+      : `<p class="atwhm__empty">Visits appear here as you throw.</p>`;
+    const more = rows.length > shown.length
+      ? `<p class="atwhm__more">Showing last ${shown.length} of ${rows.length} visits</p>` : "";
+    return `
+      <aside class="atwhm" aria-label="Visit heatmap">
+        <div class="visit__head">
+          <h2 class="visit__title">Heatmap</h2>
+          <span class="visit__idx od-nowrap">${rows.length} visit${rows.length === 1 ? "" : "s"}</span>
+        </div>
+        <div class="atwhm__rows">${body}</div>
+        <div class="atwhm__legend">${legend}</div>
+        ${more}
+      </aside>`;
+  }
+
   /* Solo around the world: race 1→20 then the bull against your own dart count. */
   function atwDrillHtml(g) {
     const total = 21;
@@ -2215,6 +2253,8 @@
     }).join("");
     const srVisit = visit.length ? visit.join(", ") : "no darts yet";
     return `
+      <div class="atwplay">
+      <div class="atwplay__col">
       <div class="playhero">
         <span class="playhero__label">Around the world · ${marksMode ? "3 marks per number" : "1 mark per number"}</span>
         <span class="playhero__big">${esc(g.target)}</span>
@@ -2241,7 +2281,10 @@
         <div class="visit__darts">${chips}</div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
-      ${atwInputHtml(marksMode, idx >= 20)}`;
+      ${atwInputHtml(marksMode, idx >= 20)}
+      </div>
+      ${atwHeatmapHtml(g)}
+      </div>`;
   }
 
   /* Solo cricket: close 20→15 + bull; points score on darts at closed numbers. */

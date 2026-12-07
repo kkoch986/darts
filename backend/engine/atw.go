@@ -80,7 +80,9 @@ func (g *AtwGameState) CurrentTurnPlayer() *AtwPlayer {
 	return g.Players[g.CurrentPlayer]
 }
 
-func (g *AtwGameState) atwHit(seg Segment, progress int) bool {
+// AtwHit reports whether a segment hits the station a player is on: the
+// number itself (progress 0 targets 1), or any bull once at the final station.
+func AtwHit(seg Segment, progress int) bool {
 	if progress >= 20 {
 		return seg.Type == OuterBull || seg.Type == Bullseye
 	}
@@ -112,7 +114,7 @@ func (g *AtwGameState) Throw(seg Segment) error {
 		stats.RecordThrow(record)
 	}
 
-	hit := g.atwHit(seg, p.Progress)
+	hit := AtwHit(seg, p.Progress)
 	// Remember the pre-throw progress state so an undo can restore it.
 	if g.MarksPer == 3 {
 		record.PrevMarks = p.Marks
@@ -329,7 +331,7 @@ func (g *AtwGameState) RecomputeScores() {
 			if progress >= 21 {
 				break
 			}
-			if g.atwHit(r.Segment, progress) {
+			if AtwHit(r.Segment, progress) {
 				g.applyHit(state, r.Segment)
 				progress = state.Progress
 				marks = state.Marks
