@@ -2174,6 +2174,34 @@
       </section>`;
   }
 
+  /* ATW input: the target station is fixed, so only the segment matters.
+     1-mark mode counts any hit (Hit / Miss); 3-mark mode scores the segment
+     itself — single = 1 mark, double = 2, treble = 3. At the bull any bull
+     closes the station, so double/treble do not apply there. */
+  function atwInputHtml(marks3, isBull) {
+    if (!marks3) {
+      return `
+      <section class="pad" aria-label="Enter your dart">
+        <div class="visit__actions">
+          <button type="button" class="bigbtn bigbtn--hit" data-atw="single" data-focus-key="atwhit">${ICON.check}<span>${isBull ? "Bull" : "Hit"}</span></button>
+          <button type="button" class="bigbtn bigbtn--miss" data-miss="1" data-focus-key="atwmiss">${ICON.cross}<span>Miss</span></button>
+        </div>
+      </section>`;
+    }
+    const segBtn = (kind, label, sub, dis) =>
+      `<button type="button" class="bigbtn bigbtn--hit" data-atw="${kind}" data-focus-key="atw${kind}"${dis ? " disabled" : ""}>${label}<span class="bigbtn__sub">${sub}</span></button>`;
+    return `
+      <section class="pad" aria-label="Enter your dart">
+        <div class="visit__actions visit__actions--4">
+          ${segBtn("single", isBull ? "Bull" : "Hit", "1 mark")}
+          ${segBtn("double", "Double", "2 marks", isBull)}
+          ${segBtn("triple", "Triple", "3 marks", isBull)}
+          <button type="button" class="bigbtn bigbtn--miss" data-miss="1" data-focus-key="atwmiss">Miss<span class="bigbtn__sub">no mark</span></button>
+        </div>
+        <p class="pad__hint">Three darts a visit. ${isBull ? "Any bull closes the last station." : "Single = 1 mark, double = 2, treble = 3 — three marks move you on."}</p>
+      </section>`;
+  }
+
   /* Solo around the world: race 1→20 then the bull against your own dart count. */
   function atwDrillHtml(g) {
     const total = 21;
@@ -2213,7 +2241,7 @@
         <div class="visit__darts">${chips}</div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
-      ${padSection()}`;
+      ${atwInputHtml(marksMode, idx >= 20)}`;
   }
 
   /* Solo cricket: close 20→15 + bull; points score on darts at closed numbers. */
@@ -2405,6 +2433,9 @@
         <span style="font-size:var(--fs-xs)">Score updates dart by dart.</span>
       </div>`;
     }
+    if (g.game === "atw") {
+      return atwInputHtml(g.marksPer === 3, (g.progress[g.turn] || 0) >= 20);
+    }
     if (g.game === "cricket") return "";
     return padSection();
   }
@@ -2492,8 +2523,8 @@
     const firstTo = Math.ceil(g.len / 2);
     const leg = g.legsWon[0] + g.legsWon[1] + 1;
     const hint = g.marksPer === 3
-      ? "Hit the required number for marks — single = 1, double = 2, treble = 3. Three marks move you on; bull = 1 or 2."
-      : "Hit the required number — any segment counts. Bull completes the circuit.";
+      ? "Single = 1 mark, double = 2, treble = 3. Three marks move you on; any bull closes the last station."
+      : "Any hit on the number moves you on. The bull completes the circuit.";
     return `
       <div class="msb" role="group" aria-label="Around the world scoreboard, first to ${firstTo} legs">
         ${msbCardHtml(g, 0)}${msbCardHtml(g, 1)}
@@ -3414,6 +3445,18 @@
       const fixed = e.target.closest("[data-fixed]");
       if (fixed) {
         submit(fixed.getAttribute("data-fixed") === "25" ? "25" : "50");
+        return;
+      }
+      const atwBtn = e.target.closest("[data-atw]");
+      if (atwBtn) {
+        const kind = atwBtn.getAttribute("data-atw");
+        /* the station is fixed in ATW: derive the segment from the target */
+        const st = isMatch ? (g.progress[g.turn] || 0) : (g.progress || 0);
+        const segment = st >= 20 ? "25"
+          : kind === "double" ? `D${st + 1}`
+            : kind === "triple" ? `T${st + 1}`
+              : String(st + 1);
+        submit(segment);
         return;
       }
       const num = e.target.closest("[data-pad]");

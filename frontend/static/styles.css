@@ -772,6 +772,14 @@ body.is-play .tabbar { display: none; }
 .visit__actions {
   display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3);
 }
+.visit__actions--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.visit__actions--4 .bigbtn {
+  flex-direction: column; gap: 2px;
+  font-size: 1.05rem; min-height: 72px; padding: var(--s1);
+}
+.bigbtn__sub { font-size: var(--fs-xs); font-weight: 600; opacity: 0.85; }
+.bigbtn[disabled] { opacity: 0.4; cursor: not-allowed; }
+.bigbtn[disabled]:active { transform: none; }
 .bigbtn {
   min-height: 64px; border-radius: var(--r-md);
   border: 1px solid transparent; cursor: pointer;
