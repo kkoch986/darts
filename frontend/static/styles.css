@@ -1163,6 +1163,13 @@ body.is-play .tabbar { display: none; }
 .cboard__miss:not([disabled]):active { opacity: 0.7; }
 .cboard__hint { font-size: var(--fs-tiny); color: var(--faint); line-height: 1.4; }
 
+/* Solo drill board: one mark column instead of two player columns, with
+   the tap targets centred in the panel. */
+.cboard__grid--vert.cboard__grid--solo {
+  grid-template-columns: 56px 2.5em 2.5em 2.5em;
+  justify-content: center;
+}
+
 /* ============================================================
    Around the world — circuit progress (1 → 20 → bull)
    ============================================================ */
@@ -1290,7 +1297,7 @@ body.is-play .tabbar { display: none; }
 }
 
 /* ============================================================
-   Drill board ladder (used by the cricket drill)
+   Drill board ladder (used by the Bob's 27 drill)
    ============================================================ */
 .g9board {
   border: 1px solid var(--border-soft);
@@ -1393,6 +1400,7 @@ body.is-play .tabbar { display: none; }
   /* cricket board (desktop): square mark chips, even bigger scoring targets */
   .cboard { padding: var(--s5); }
   .cboard__grid--vert { grid-template-columns: 1fr 72px 84px 72px 1fr; gap: 12px; }
+  .cboard__grid--vert.cboard__grid--solo { grid-template-columns: 56px 72px 84px 72px; }
   .cboard__grid--vert .cboard__hit {
     min-height: 64px;
     font-size: var(--fs-lg);

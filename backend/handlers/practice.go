@@ -439,23 +439,25 @@ func AtwPracticeThrow(w http.ResponseWriter, r *http.Request) {
 type StartCricketPracticeRequest struct{}
 
 // cricketDrillSession wraps the solo cricket engine with the drill's own
-// tally: points are thrown at numbers already closed, since a solo board
-// has no opponent marks to score against.
+// dart tally. The drill has no points — a solo board has no opponent marks
+// to score against — it tracks how many visits the clear takes and the
+// marks those visits land (MPR).
 type cricketDrillSession struct {
-	game   *engine.CricketGameState
-	points int
-	darts  int
+	game  *engine.CricketGameState
+	darts int
 }
 
 type CricketPracticeState struct {
-	Marks    map[string]int  `json:"marks"`
-	Opens    map[string]bool `json:"opens"`
-	Closed   int             `json:"closed"`
-	Points   int             `json:"points"`
-	Darts    int             `json:"darts"`
-	Visit    []string        `json:"visit"`
-	Finished bool            `json:"finished"`
-	Message  string          `json:"message"`
+	Marks       map[string]int  `json:"marks"`
+	Opens       map[string]bool `json:"opens"`
+	Closed      int             `json:"closed"`
+	Darts       int             `json:"darts"`
+	Visits      int             `json:"visits"`
+	MarksThrown int             `json:"marks_thrown"`
+	Mpr         float64         `json:"mpr"`
+	Visit       []string        `json:"visit"`
+	Finished    bool            `json:"finished"`
+	Message     string          `json:"message"`
 }
 
 type CricketPracticeResponse struct {
@@ -468,7 +470,6 @@ func cricketDrillState(g *engine.CricketGameState, s *cricketDrillSession) *Cric
 	st := &CricketPracticeState{
 		Marks:    make(map[string]int, len(engine.CricketNumbers)),
 		Opens:    make(map[string]bool, len(engine.CricketNumbers)),
-		Points:   s.points,
 		Darts:    s.darts,
 		Visit:    []string{},
 		Finished: g.IsOver,
@@ -480,12 +481,23 @@ func cricketDrillState(g *engine.CricketGameState, s *cricketDrillSession) *Cric
 		if p.Opens[n] {
 			st.Closed++
 		}
+		st.MarksThrown += p.Marks[n]
+	}
+	/* Every committed visit is exactly three darts; the engine skips
+	   EndTurn once the board is cleared, so the final (possibly partial)
+	   visit still counts as a round thrown. */
+	st.Visits = len(p.History) / 3
+	if len(p.TurnDarts) > 0 {
+		st.Visits++
+	}
+	if st.Visits > 0 {
+		st.Mpr = float64(st.MarksThrown) / float64(st.Visits)
 	}
 	for _, r := range p.TurnDarts {
 		st.Visit = append(st.Visit, r.Label)
 	}
 	if g.IsOver {
-		st.Message = fmt.Sprintf("Board cleared — %d darts, %d points.", s.darts, s.points)
+		st.Message = fmt.Sprintf("Board cleared — %d darts in %d visits.", s.darts, st.Visits)
 	}
 	return st
 }
@@ -535,21 +547,9 @@ func CricketPracticeThrow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		game := s.game
-		p := game.CurrentTurnPlayer()
-		val := seg.Value
-		alreadyOpen := p.Opens[val]
-		marksBefore := p.Marks[val]
-
 		game.Throw(seg)
 		s.darts++
-		if engine.IsCricketNumber(val) {
-			if alreadyOpen {
-				s.points += engine.SegmentScore(seg)
-			} else if marksBefore < 3 && p.Marks[val] >= 3 {
-				s.points += (p.Marks[val] - 3) * val
-			}
-		}
-		if !game.IsOver && p.DartsUsed >= 3 {
+		if !game.IsOver && game.CurrentTurnPlayer().DartsUsed >= 3 {
 			game.EndTurn()
 			ended = true
 		}

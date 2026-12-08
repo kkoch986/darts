@@ -35,6 +35,7 @@ This repo is the darts scoring/practice app (Go backend + static frontend). Keep
 - When changing API payloads/shape, update backend handler + frontend static app (`frontend/static/app.js`) together.
 - ATW drill state includes visit/accuracy stats; practice handlers and static UI both participate. Check `backend/handlers/practice.go`, `backend/engine/atw.go`, and `frontend/static/app.js` for ATW changes.
 - Bob's 27 drill: solo run in `backend/engine/bobs27.go` + `backend/handlers/practice_bobs27.go` (`/practice/bobs27`), self-reported hit/miss darts, hard/reverse/even options. Its recent-results rows carry a structured `bob` field (score, hits, darts, per-double tallies) that the stats page reads for the "Bob's 27" card — keep that shape stable.
+- Cricket drill (solo, `/practice/cricket` in `backend/handlers/practice.go`): no points — it tracks visits and marks per visit (MPR); the play screen reuses the cricket match board (`cboard`) for input. Its recent-results rows carry a structured `cricket` field (darts, visits, marks, mpr) that feeds the stats page's cricket MPR trend alongside match rows — keep that shape stable.
 - Prefer small, focused changes; preserve existing API/style patterns.
 - If you add/change endpoints, game modes, or deployment behavior, update this `AGENTS.md` and relevant README/docs.
 
