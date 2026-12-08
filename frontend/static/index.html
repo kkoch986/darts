@@ -301,7 +301,7 @@
       <section class="panel" aria-labelledby="recent-title">
         <div class="panel__head">
           <h2 class="panel__title" id="recent-title">Recent results</h2>
-          <a class="panel__link" href="#" data-soon="Full results">View all</a>
+          <a class="panel__link" id="recent-view-all" href="#/results">View all</a>
         </div>
         <div class="empty" id="recent-empty" hidden>
           <span class="empty__icon">
@@ -312,7 +312,7 @@
         </div>
         <div class="tablewrap" id="recent-wrap">
           <table class="rtable">
-            <caption class="sr-only">Your ten most recent matches and practice sessions</caption>
+            <caption class="sr-only">Your most recent matches and practice sessions</caption>
             <thead>
               <tr>
                 <th scope="col">When</th>
@@ -583,6 +583,49 @@
       <button type="button" class="chip chip--add" id="roster-add">+ Add player</button>
     </div>
     <div class="roster" id="roster"></div>
+  </section>
+</section>
+
+<!-- ============ RESULTS — full recent history ============ -->
+<section class="page results" id="results" hidden tabindex="-1" aria-labelledby="results-title">
+  <div class="results__head">
+    <button type="button" class="iconbtn" id="results-back" aria-label="Back to home">
+      <svg class="od-icon" style="--od-icon-size:1.15rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <div class="results__headcopy">
+      <p class="hero__eyebrow">History</p>
+      <h1 class="hero__title" id="results-title">All results</h1>
+      <p class="hero__sub" id="results-sub">Every match and practice session saved to this profile.</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="results-list-title">
+    <div class="panel__head">
+      <h2 class="panel__title" id="results-list-title">Recent results</h2>
+      <span class="panel__meta" id="results-count"></span>
+    </div>
+    <div class="empty" id="results-empty" hidden>
+      <span class="empty__icon">
+        <svg class="od-icon" style="--od-icon-size:2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
+      </span>
+      <span class="empty__title">No results yet</span>
+      <span class="empty__body">Finish a match or practice session and it lands here.</span>
+    </div>
+    <div class="tablewrap" id="results-wrap">
+      <table class="rtable rtable--clickable">
+        <caption class="sr-only">All saved matches and practice sessions for this profile</caption>
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Type</th>
+            <th scope="col">Matchup</th>
+            <th scope="col">Result</th>
+            <th scope="col" class="ta-right">Key stat</th>
+          </tr>
+        </thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </div>
   </section>
 </section>
 

@@ -894,7 +894,9 @@
   }
 
   /* ---------- recent results ---------- */
-  function resultRowHtml(r) {
+  const HOME_RECENT_LIMIT = 10;
+
+  function resultRowHtml(r, idx) {
     let matchup;
     if (r.a) {
       const aWin = r.winner === "a";
@@ -903,7 +905,7 @@
       matchup = esc(r.label);
     }
     return `
-        <tr>
+        <tr class="rtable__row rtable__row--click" data-result-idx="${idx}" tabindex="0" role="button" aria-label="View details for ${esc(r.type)} ${esc(r.result)}">
           <td class="cell-when" data-label="When">${esc(r.when)}</td>
           <td class="cell-type" data-label="Type">${esc(r.type)}</td>
           <td class="cell-matchup" data-label="Matchup">${matchup}</td>
@@ -915,11 +917,184 @@
   function renderRecent() {
     const body = $("#recent-body");
     if (!body) return;
-    body.innerHTML = recent.map(resultRowHtml).join("");
+    const rows = recent.slice(0, HOME_RECENT_LIMIT);
+    body.innerHTML = rows.map((r, i) => resultRowHtml(r, i)).join("");
     const empty = $("#recent-empty");
     const wrap = $("#recent-wrap");
+    const viewAll = $("#recent-view-all");
     if (empty) empty.hidden = recent.length > 0;
     if (wrap) wrap.hidden = recent.length === 0;
+    if (viewAll) viewAll.hidden = recent.length === 0;
+  }
+
+  function renderResultsPage() {
+    const body = $("#results-body");
+    if (!body) return;
+    $("#results-count").textContent = recent.length ? `${recent.length} result${recent.length === 1 ? "" : "s"}` : "";
+    $("#results-empty").hidden = recent.length > 0;
+    $("#results-wrap").hidden = recent.length === 0;
+    $("#results-sub").textContent = recent.length
+      ? `${recent.length} saved result${recent.length === 1 ? "" : "s"} for this profile. Tap one to see the details.`
+      : "Every match and practice session saved to this profile.";
+    body.innerHTML = recent.map((r, i) => resultRowHtml(r, i)).join("");
+  }
+
+  function resultWhenText(r) {
+    if (r.when && r.at) {
+      const d = new Date(r.at);
+      if (!Number.isNaN(d.getTime())) {
+        return `${r.when} · ${d.toLocaleString()}`;
+      }
+    }
+    return r.when || "—";
+  }
+
+  function summaryRowsHtml(rows) {
+    return `<dl class="summary">${rows.map(([k, v]) => `
+        <div class="summary__row"><dt>${esc(k)}</dt><dd>${esc(String(v ?? "—"))}</dd></div>`).join("")}</dl>`;
+  }
+
+  function practiceDetailRows(r) {
+    const rows = [
+      ["When", resultWhenText(r)],
+      ["Type", r.type || "Practice"],
+      ["Session", r.label || "—"],
+      ["Result", r.result || "—"],
+      ["Key stat", r.stat || "—"],
+    ];
+    if (r.x01) {
+      const x = r.x01;
+      rows.push(["Starting score", x.starting ?? 301]);
+      rows.push(["Darts thrown", x.darts ?? "—"]);
+      rows.push(["Visits", x.visits ?? "—"]);
+      rows.push(["3-dart avg", Number.isFinite(x.avg3) ? x.avg3.toFixed(1) : "—"]);
+      rows.push(["1-dart avg", Number.isFinite(x.avg1) ? x.avg1.toFixed(2) : "—"]);
+      rows.push(["Busts", x.busts ?? "—"]);
+      rows.push(["0-score visits", x.zero_visits ?? "—"]);
+      rows.push(["Checked out", x.cleared ? "Yes" : "No"]);
+    } else if (r.bob) {
+      const b = r.bob;
+      const rate = b.darts ? Math.round((b.hits / b.darts) * 100) : null;
+      rows.push(["Final score", b.score ?? "—"]);
+      rows.push(["Accuracy", rate === null ? "—" : `${rate}% (${b.hits || 0}/${b.darts || 0} darts)`]);
+      rows.push(["Eliminated", b.eliminated ? "Yes" : "No"]);
+      const doubles = b.doubles || {};
+      const hit = Object.entries(doubles).filter(([, v]) => (v.hits || 0) > 0).map(([k, v]) => `${bobsDoubleLabel(k)} ${v.hits}/${v.darts}`);
+      const miss = Object.entries(doubles).filter(([, v]) => (v.darts || 0) > 0 && (v.hits || 0) === 0).map(([k]) => bobsDoubleLabel(k));
+      if (hit.length) rows.push(["Doubles hit", hit.join(", ")]);
+      if (miss.length) rows.push(["No hits on", miss.join(", ")]);
+    } else if (r.cricket) {
+      const c = r.cricket;
+      rows.push(["Darts thrown", c.darts ?? "—"]);
+      rows.push(["Visits", c.visits ?? "—"]);
+      rows.push(["Marks", c.marks ?? "—"]);
+      rows.push(["MPR", Number.isFinite(c.mpr) ? c.mpr.toFixed(2) : "—"]);
+    } else if (r.atw) {
+      const a = r.atw;
+      const rate = a.darts ? Math.round((a.hits / a.darts) * 100) : null;
+      rows.push(["Darts thrown", a.darts ?? "—"]);
+      rows.push(["Visits", a.visits ?? "—"]);
+      rows.push(["Hits", a.hits ?? "—"]);
+      rows.push(["Hit rate", rate === null ? "—" : `${rate}%`]);
+      rows.push(["Rounds at bull", a.bull_rounds ?? "—"]);
+    }
+    return rows;
+  }
+
+  function matchDetailRows(r) {
+    return [
+      ["When", resultWhenText(r)],
+      ["Type", r.type || "Match"],
+      ["Players", r.a && r.b ? `${r.a} vs ${r.b}` : "—"],
+      ["Result", r.result || "—"],
+      ["Key stat", r.stat || "—"],
+    ];
+  }
+
+  async function openResultDetail(idx) {
+    const r = recent[idx];
+    if (!r) return;
+    const isMatch = !!(r.a && r.b);
+    const title = isMatch ? (r.type || "Match") : (r.type || "Practice");
+    const baseRows = isMatch ? matchDetailRows(r) : practiceDetailRows(r);
+    const bodyId = `result-detail-${Date.now()}`;
+
+    openSheet(title, `
+      ${summaryRowsHtml(baseRows)}
+      <div id="${bodyId}">${r.matchId ? '<p class="note">Loading match details…</p>' : ""}</div>
+      <button type="button" class="btn btn--ghost btn--block" id="result-detail-close">Close</button>`);
+
+    const closeBtn = $("#result-detail-close");
+    if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+
+    if (!r.matchId) return;
+    const target = document.getElementById(bodyId);
+    if (!target) return;
+    try {
+      const [resp, stats] = await Promise.all([
+        apiJSON(`/matches/${encodeURIComponent(r.matchId)}`),
+        apiJSON(`/matches/${encodeURIComponent(r.matchId)}/stats`).catch(() => null),
+      ]);
+      if (!target.isConnected) return;
+      const match = resp && resp.match;
+      if (!match) {
+        target.innerHTML = `<p class="note">Saved match details are no longer available.</p>`;
+        return;
+      }
+      const playerById = new Map((match.players || []).map((p) => [p.id, p]));
+      const scoreLine = (match.players || []).map((p) => `${p.name} ${(match.game_scores || {})[p.id] || 0}`).join(" · ");
+      const winner = match.winner_id ? (playerById.get(match.winner_id)?.name || "Winner") : null;
+      const legs = Array.isArray(match.leg_history) ? match.leg_history : [];
+      const extra = [
+        ["Format", `${match.type === "x01" ? `01 · ${match.starting_score || 501}` : match.type === "cricket" ? "Cricket" : match.type === "atw" ? "Around the world" : (match.type || "Match")}${match.total_games > 1 ? ` · Best of ${match.total_games}` : ""}`],
+        ["Match score", scoreLine || "—"],
+        ["Legs played", legs.length ? String(legs.length) : (match.total_games ? String(match.total_games) : "—")],
+        ["Status", match.status || "—"],
+      ];
+      if (winner) extra.push(["Winner", winner]);
+
+      const playerRows = (match.players || []).map((p) => {
+        const totals = (stats && stats.totals && stats.totals[p.id]) || {};
+        const avg = stats && stats.averages && Number.isFinite(stats.averages[p.id]) ? stats.averages[p.id] : null;
+        const mpr = stats && stats.mpr && Number.isFinite(stats.mpr[p.id]) ? stats.mpr[p.id] : null;
+        const darts = totals.darts || 0;
+        if (match.type === "cricket") {
+          return [p.name, `${(mpr || 0).toFixed(2)} MPR · ${darts} darts`];
+        }
+        if (match.type === "atw") {
+          const atw = (stats && stats.atw && stats.atw[p.id]) || null;
+          if (atw && atw.darts) {
+            const rate = ((atw.hits / atw.darts) * 100).toFixed(0);
+            return [p.name, `${rate}% hits · ${atw.hits}/${atw.darts} darts · ${atw.visits || 0} visits`];
+          }
+          return [p.name, `${darts} darts`];
+        }
+        return [p.name, `${(avg || 0).toFixed(1)} avg · ${darts} darts`];
+      });
+
+      const legLines = legs.map((leg, i) => {
+        const legWinner = leg.winner_id ? (playerById.get(leg.winner_id)?.name || "Winner") : "No winner";
+        const parts = [];
+        if (leg.points && typeof leg.points === "object") {
+          const pts = Object.entries(leg.points).map(([pid, v]) => `${playerById.get(pid)?.name || "Player"}: ${v} pts`);
+          if (pts.length) parts.push(pts.join(", "));
+        }
+        if (leg.marks && typeof leg.marks === "object") {
+          const m = Object.entries(leg.marks).map(([pid, v]) => `${playerById.get(pid)?.name || "Player"}: ${v} marks`);
+          if (m.length) parts.push(m.join(", "));
+        }
+        return [`Leg ${i + 1}`, [legWinner, ...parts].join(" · ")];
+      });
+
+      target.innerHTML = `
+        <p class="note" style="margin-top:var(--s3)">Match details</p>
+        ${summaryRowsHtml(extra)}
+        ${playerRows.length ? `<p class="note" style="margin-top:var(--s3)">Player stats</p>${summaryRowsHtml(playerRows)}` : ""}
+        ${legLines.length ? `<p class="note" style="margin-top:var(--s3)">Legs</p>${summaryRowsHtml(legLines)}` : ""}`;
+    } catch (err) {
+      if (!target.isConnected) return;
+      target.innerHTML = `<p class="note">Could not load match details. ${esc(err && err.message ? err.message : "")}</p>`;
+    }
   }
 
   function renderHomeStats() {
@@ -1043,11 +1218,11 @@
 
   function renderHubRecent() {
     if (!$("#hub-recent-body")) return;
-    const rows = practiceRows();
+    const rows = practiceRows().map((r) => ({ r, idx: recent.indexOf(r) })).filter((x) => x.idx >= 0);
     $("#hub-recent-empty").hidden = rows.length > 0;
     $("#hub-recent-wrap").hidden = rows.length === 0;
-    $("#hub-recent-body").innerHTML = rows.map((r) => `
-        <tr>
+    $("#hub-recent-body").innerHTML = rows.map(({ r, idx }) => `
+        <tr class="rtable__row rtable__row--click" data-result-idx="${idx}" tabindex="0" role="button" aria-label="View details for ${esc(r.type)} ${esc(r.result)}">
           <td class="cell-when" data-label="When">${esc(r.when)}</td>
           <td class="cell-type" data-label="Mode">${esc(String(r.type).replace(/^Practice · /, ""))}</td>
           <td class="cell-matchup" data-label="Session">${esc(r.label)}</td>
@@ -3561,6 +3736,7 @@
         winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
         stat: `${mprStr(g, widx)} MPR`,
+        matchId: m.id,
       });
     } else if (g.game === "atw") {
       const row = {
@@ -3569,6 +3745,7 @@
         winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
         stat: `${atwHitPct(g, widx)}% hits`,
+        matchId: m.id,
       };
       recent.unshift(row);
       /* Profile totals sum the engine's per-match visit tally, so fetch it
@@ -3588,6 +3765,7 @@
           const ws = g.stats[widx];
           return ws.darts ? ((ws.scored / ws.darts) * 3).toFixed(1) : "0.0";
         })()} avg`,
+        matchId: m.id,
       });
     }
     repo.recentResults.save(recent.slice(0, 40));
@@ -3791,9 +3969,9 @@
     const sd = $("#summary-done"); if (sd) sd.addEventListener("click", closeSheet);
   }
 
-  /* ---------- view routing: #/stats · #/practice (hub) · #/play/<id> (play) · home ---------- */
-  const routeFor = (v) => (v === "hub" ? "#/practice" : v === "stats" ? "#/stats" : "");
-  const viewEl = () => (view === "hub" ? $("#hub") : view === "stats" ? $("#stats") : $("#main"));
+  /* ---------- view routing: #/results · #/stats · #/practice (hub) · #/play/<id> (play) · home ---------- */
+  const routeFor = (v) => (v === "hub" ? "#/practice" : v === "stats" ? "#/stats" : v === "results" ? "#/results" : "");
+  const viewEl = () => (view === "hub" ? $("#hub") : view === "stats" ? $("#stats") : view === "results" ? $("#results") : $("#main"));
 
   function syncNav() {
     const want = view === "hub" ? "practice" : view === "stats" ? "stats" : "play";
@@ -3811,13 +3989,16 @@
     vis("#main", next === "home");
     vis("#hub", next === "hub");
     vis("#stats", next === "stats");
+    vis("#results", next === "results");
     document.title = next === "hub" ? "Darts — Practice"
-      : next === "stats" ? "Darts — Stats" : "Darts — Home";
+      : next === "stats" ? "Darts — Stats"
+      : next === "results" ? "Darts — Results" : "Darts — Home";
     const skip = $(".skiplink");
-    if (skip) skip.setAttribute("href", next === "hub" ? "#hub" : next === "stats" ? "#stats" : "#main");
+    if (skip) skip.setAttribute("href", next === "hub" ? "#hub" : next === "stats" ? "#stats" : next === "results" ? "#results" : "#main");
     if (next === "home") renderHome();
     if (next === "hub") renderHub();
     if (next === "stats") { renderStats(); renderProfile(); }
+    if (next === "results") renderResultsPage();
     syncNav();
     if (focus && booted) { const el = viewEl(); if (el) el.focus(); }
   }
@@ -3894,6 +4075,7 @@
     if (playId) closePlay();
     const want = hash === "#/practice" ? "hub"
       : hash === "#/stats" ? "stats"
+      : hash === "#/results" ? "results"
       : (hash === "" || hash === "#" || hash === "#/") ? "home"
       : null;
     if (want && view !== want) setView(want, { focus: true });
@@ -4059,6 +4241,20 @@
 
     $("#start-match").addEventListener("click", startMatch);
     $("#start-practice").addEventListener("click", startPractice);
+
+    const resultsBack = $("#results-back");
+    if (resultsBack) resultsBack.addEventListener("click", () => { location.hash = ""; });
+
+    const onResultRowActivate = (e) => {
+      const row = e.target.closest("tr[data-result-idx]");
+      if (!row) return;
+      if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+      if (e.type === "keydown") e.preventDefault();
+      const idx = Number(row.getAttribute("data-result-idx"));
+      if (Number.isFinite(idx)) openResultDetail(idx);
+    };
+    document.addEventListener("click", onResultRowActivate);
+    document.addEventListener("keydown", onResultRowActivate);
 
     /* practice hub quick start (guarded — hub markup may be absent) */
     if ($("[data-hubmode]")) {
