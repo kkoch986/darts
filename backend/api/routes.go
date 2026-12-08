@@ -80,6 +80,7 @@ func Setup() http.Handler {
 			r.Post("/x01", handlers.StartX01Practice)
 			r.Post("/x01/{id}/throw", handlers.X01PracticeThrow)
 			r.Post("/x01/{id}/undo", handlers.X01PracticeUndo)
+			r.Post("/x01/{id}/end-turn", handlers.X01PracticeEndTurn)
 			r.Post("/target", handlers.StartTargetPractice)
 			r.Post("/target/{id}/throw", handlers.TargetPracticeThrow)
 			r.Post("/target/{id}/undo", handlers.TargetPracticeUndo)

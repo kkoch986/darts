@@ -2972,8 +2972,10 @@
   function x01DrillHtml(g) {
     const route = routeTextOf(g.advice);
     const visit = (g.visit || []).map(x01DartText);
+    const busted = (g.visit || []).includes("BUST");
     const full = visit.length >= 3;
-    const idx = full ? "Visit complete" : `Dart ${visit.length + 1} of 3`;
+    const needsEndTurn = !g.finished && (busted || full);
+    const idx = busted ? "Bust" : full ? "Visit complete" : `Dart ${visit.length + 1} of 3`;
     const chips = [0, 1, 2].map((i) =>
       visit[i]
         ? `<span class="dchip">${esc(visit[i])}</span>`
@@ -3017,11 +3019,14 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
-        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${((g.visit || []).length > 0 || (g.darts || 0) > 0) ? "" : " disabled"}>Undo last dart</button></div>
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap">
+          <button type="button" class="pad__extra pad__extra--primary" data-end-turn="1" data-focus-key="endturn"${needsEndTurn ? "" : " disabled"}>End turn</button>
+          <button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${((g.visit || []).length > 0 || (g.darts || 0) > 0) ? "" : " disabled"}>Undo last dart</button>
+        </div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       <div class="x01-play">
-        ${g.finished ? "" : padSection()}
+        ${g.finished || needsEndTurn ? `<p class="pad__hint">${g.finished ? "" : busted ? "Bust — undo the last dart or end the turn." : "Visit complete — undo the last dart or end the turn."}</p>` : padSection()}
         <section class="mhist" aria-label="Visit log">
           <div class="visit__head">
             <h2 class="visit__title">Visit log</h2>
@@ -3440,6 +3445,33 @@
     }
   }
 
+  async function endPracticeTurn(entry) {
+    try {
+      const resp = await apiJSON(`/practice/${entry.practice}/${encodeURIComponent(entry.id)}/end-turn`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!resp || !resp.state) throw new Error("The server did not answer");
+      entry.state = resp.state;
+      playMsg = resp.state.message || "";
+      repo.activeGames.save(active);
+      if (playId === entry.id) renderPlay();
+    } catch (err) {
+      if (playId !== entry.id) return;
+      if (/HTTP 404/.test(String(err.message))) {
+        active = active.filter((x) => x.id !== entry.id);
+        repo.activeGames.save(active);
+        renderActive();
+        renderHubActive();
+        toast("That practice session is no longer on the server.");
+        backFromPlay();
+        return;
+      }
+      playMsg = err.message;
+      renderPlay();
+    }
+  }
+
   async function undoPracticeThrow(entry) {
     try {
       const resp = await apiJSON(`/practice/${entry.practice}/${encodeURIComponent(entry.id)}/undo`, {
@@ -3527,14 +3559,18 @@
   function bustMessage(errText, m) {
     const st = (m && m.current_game_state) || {};
     const players = st.players || [];
-    const idx = players.length ? (((st.current_player || 0) - 1 + players.length) % players.length) : 0;
-    const busted = players[idx];
-    const next = players[st.current_player || 0];
+    const cur = players[st.current_player || 0];
+    const prevIdx = players.length ? (((st.current_player || 0) - 1 + players.length) % players.length) : 0;
+    const prev = players[prevIdx];
+    const busted = (cur && cur.busted) ? cur : prev;
     const err = String(errText || "");
     const head = /must checkout on a double/.test(err) ? "Bust — you must finish on a double."
       : /leaves 1\b/.test(err) ? "Bust — you can't leave 1."
         : "Bust — that goes below zero.";
-    return `${head} ${shortNameOf(busted)} restored to ${(busted || {}).score || 0}. ${shortNameOf(next)} to throw.`;
+    if (cur && cur.busted) {
+      return `${head} Score restores to ${(busted || {}).score || 0}. Undo the last dart or end the turn.`;
+    }
+    return `${head} ${shortNameOf(busted)} restored to ${(busted || {}).score || 0}. ${shortNameOf(cur)} to throw.`;
   }
 
   /* Summary line for a committed human visit, built from the dart list the
@@ -3574,8 +3610,11 @@
 
     const m = resp.match;
     if (resp.error) {
-      /* X01 bust: the backend already reverted the visit and ended the turn. */
-      await handleMatchResponse(id, resp);
+      /* X01 bust: keep the busted visit so the player can undo or end the turn. */
+      playMatch = m;
+      playGameIndex = m.current_game_index || 0;
+      playMsg = bustMessage(resp.error, m);
+      renderPlay();
       return;
     }
     if (m.status !== "completed") {
@@ -4463,6 +4502,9 @@
             renderPlay();
             endMatchTurn();
           }
+        } else if (g.practice === "x01") {
+          playMsg = "";
+          endPracticeTurn(g.entry);
         }
         return;
       }
@@ -4472,6 +4514,11 @@
         const st = (playMatch || {}).current_game_state || {};
         const p = (st.players || [])[st.current_player || 0];
         if ((p && ((p.turn_darts || []).length >= 3 || p.busted)) || aiPlay) return;
+      } else if (g.practice === "x01") {
+        const s = g.entry.state || {};
+        const visit = s.visit || [];
+        const busted = visit.includes("BUST");
+        if (busted || visit.length >= 3) return;
       }
       const submit = (segment) => {
         playMsg = "";

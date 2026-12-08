@@ -117,8 +117,8 @@ func TestX01DrillZeroVisitAndBust(t *testing.T) {
 	}
 
 	// A scoring visit (180) lands on 121; the next visit busts on its third
-	// dart (double bull goes below zero) — counted as a bust, not a 0-score
-	// one. The darts before the bust revert with it.
+	// dart (double bull goes below zero). The bust stays open so the player
+	// can undo or end the turn; the score reverts immediately.
 	for _, label := range []string{"T20", "T20", "T20"} {
 		throwX01(t, g, label, "continue")
 	}
@@ -128,20 +128,17 @@ func TestX01DrillZeroVisitAndBust(t *testing.T) {
 	if st.Remaining != 121 {
 		t.Fatalf("remaining after bust = %d, want 121 (visit reverts)", st.Remaining)
 	}
-	if st.Visits != 3 || st.Busts != 1 || st.ZeroVisits != 1 {
-		t.Fatalf("tallies = visits %d busts %d zeros %d, want 3/1/1", st.Visits, st.Busts, st.ZeroVisits)
+	// Bust not committed yet (end turn / undo still possible).
+	if st.Visits != 2 || st.Busts != 0 || st.ZeroVisits != 1 {
+		t.Fatalf("tallies = visits %d busts %d zeros %d, want 2/0/1 before end-turn", st.Visits, st.Busts, st.ZeroVisits)
 	}
 	if st.Message != "Bust — that goes below zero. Score restored to 121." {
 		t.Fatalf("bust message = %q", st.Message)
 	}
-	last := st.History[len(st.History)-1]
-	if !last.Bust || last.Score != 0 || last.Remaining != 121 {
-		t.Fatalf("bust row = %+v, want a bust scoring 0 at 121 left", last)
+	if got := strings.Join(st.Visit, ","); got != "T20,20,BUST" {
+		t.Fatalf("bust visit = %q, want T20,20,BUST (open, undoable)", got)
 	}
-	if got := strings.Join(last.Darts, ","); got != "T20,20,50" {
-		t.Fatalf("bust darts = %q, want T20,20,50 (the dart that busts is shown)", got)
-	}
-	// 180 scored over 9 darts thrown.
+	// 180 scored over 9 darts thrown (bust dart counts as thrown).
 	if st.Darts != 9 || st.Scored != 180 {
 		t.Fatalf("darts = %d, scored = %d, want 9/180", st.Darts, st.Scored)
 	}

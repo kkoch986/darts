@@ -148,10 +148,10 @@ func x01DrillThrow(g *engine.X01GameState, seg engine.Segment) (string, error) {
 		result = "checkout"
 	}
 
-	// Auto-end the turn after 3 darts or a bust/checkout, like the other
-	// X01 practice flows.
+	// Auto-end the turn after 3 darts or a checkout. Busts stay open so the
+	// player can undo the last dart or end the turn explicitly.
 	p := g.CurrentTurnPlayer()
-	if p.DartsUsed >= 3 || result != "continue" {
+	if result == "checkout" || (!p.Busted && p.DartsUsed >= 3) {
 		g.EndTurn()
 		g.RecomputeScores()
 	}
@@ -329,6 +329,40 @@ func X01PracticeUndo(w http.ResponseWriter, r *http.Request) {
 
 	st := x01DrillState(game)
 	st.Message = "Last dart undone."
+	savePractice(id, practiceKindX01, game)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(X01DrillResponse{PracticeID: id, State: st})
+}
+
+func X01PracticeEndTurn(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := x01DrillGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		game = &engine.X01GameState{}
+		if !loadPractice(id, practiceKindX01, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		refreshGameAdvice(game)
+		practiceMu.Lock()
+		x01DrillGames[id] = game
+		practiceMu.Unlock()
+	}
+
+	if !game.IsOver {
+		p := game.CurrentTurnPlayer()
+		if p.Busted || p.DartsUsed >= 3 {
+			game.EndTurn()
+			game.RecomputeScores()
+			refreshGameAdvice(game)
+		}
+	}
+	st := x01DrillState(game)
+	st.Message = "Visit complete — next dart opens a new visit."
 	savePractice(id, practiceKindX01, game)
 
 	w.Header().Set("Content-Type", "application/json")

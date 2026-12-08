@@ -196,22 +196,17 @@ func ThrowInMatch(w http.ResponseWriter, r *http.Request) {
 	case *engine.X01GameState:
 		err := g.Throw(seg)
 		if err != nil {
-			// Bust handling mirrors the old game endpoint.
+			// Bust: keep the busted visit so the player can undo or end the turn.
+			// The whole visit scores zero, so zero out any prior darts recorded for
+			// this round and record the bust dart as 0.
 			if g.CurrentTurnPlayer().Busted {
-				// The busted visit scores zero: drop its already-recorded darts
-				// so match totals and averages stay accurate. Each player visits
-				// once per round, so the round identifies the visit unambiguously.
 				busted := g.CurrentTurnPlayer()
 				bustRound := g.Round
-				g.EndTurn()
-				g.RecomputeScores()
-				db.DB.Exec(`DELETE FROM game_throws WHERE game_id = ? AND player_id = ? AND round_num = ?`,
+				db.DB.Exec(`UPDATE game_throws SET score = 0 WHERE game_id = ? AND player_id = ? AND round_num = ?`,
 					g.ID, busted.ID, bustRound)
+				recordThrow(match, "BUST", 0)
+				persistMatchState(match)
 				persistCurrentLeg(match)
-
-				if g.IsOver {
-					finishLeg(match, g.ID)
-				}
 				w.Header().Set("Content-Type", "application/json")
 				json.NewEncoder(w).Encode(MatchResponse{Match: match, Error: err.Error()})
 				return
@@ -300,15 +295,24 @@ func EndTurnInMatch(w http.ResponseWriter, r *http.Request) {
 	case *engine.X01GameState:
 		p := g.CurrentTurnPlayer()
 		if !p.IsBot {
-			for p.DartsUsed < 3 {
-				g.Throw(engine.Segment{Type: engine.Single, Value: 0, Multiplier: 1})
-				recordThrow(match, "Miss", 0)
+			if p.Busted {
+				// Bust visit: darts were already zeroed/recorded; just close the turn.
+				if stats, ok := g.Stats[p.ID]; ok {
+					stats.RecordTurnEnd(0)
+				}
+				g.EndTurn()
+				g.RecomputeScores()
+			} else {
+				for p.DartsUsed < 3 {
+					g.Throw(engine.Segment{Type: engine.Single, Value: 0, Multiplier: 1})
+					recordThrow(match, "Miss", 0)
+				}
+				if stats, ok := g.Stats[p.ID]; ok {
+					stats.RecordTurnEnd(p.TurnScore)
+				}
+				g.EndTurn()
+				g.RecomputeScores()
 			}
-			if stats, ok := g.Stats[p.ID]; ok {
-				stats.RecordTurnEnd(p.TurnScore)
-			}
-			g.EndTurn()
-			g.RecomputeScores()
 		}
 
 		for g.CurrentTurnPlayer().IsBot && !g.IsOver {
