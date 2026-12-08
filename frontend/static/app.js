@@ -3052,11 +3052,6 @@
 
   const atwStepLabel = (s) => (s >= 21 ? "Done" : s === 20 ? "Bull" : String(s + 1));
   const atwHitPct = (g, i) => (g.stats[i].darts ? Math.round((g.stats[i].hits / g.stats[i].darts) * 100) : 0);
-  const atwNextLabel = (g, i) => (g.progress[i] >= 21
-    ? "Done"
-    : g.marksPer === 3
-      ? `${atwStepLabel(g.progress[i])} · ${g.atwMarks[i] || 0}/3`
-      : atwStepLabel(g.progress[i]));
 
   /* The bull-station rules live in the engine, so a finished match's visit
      tally (visits, darts, hits, bull rounds) comes from the backend's match
@@ -3086,10 +3081,15 @@
     const st = g.stats[i];
     const cricket = g.game === "cricket";
     const atw = g.game === "atw";
-    const big = cricket ? g.points[i] : atw ? 21 - g.progress[i] : g.scores[i];
+    const big = cricket ? g.points[i] : atw ? atwStepLabel(g.progress[i]) : g.scores[i];
     const sub = cricket
       ? `Closed ${cricketClosedCount(g, i)}/7`
-      : atw ? `Next: ${atwNextLabel(g, i)}`
+      : atw
+        ? (g.progress[i] >= 21
+            ? "Circuit complete"
+            : g.marksPer === 3
+              ? `${g.atwMarks[i] || 0}/3 marks · ${g.progress[i]}/21`
+              : `${g.progress[i]}/21`)
         : turn && routeTextOf(g.advice) ? `Aim: ${esc(routeTextOf(g.advice))}` : "";
     const foot2 = cricket
       ? `<span><b>${mprStr(g, i)}</b> MPR</span>`
