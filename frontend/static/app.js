@@ -719,7 +719,7 @@
       if (g.practice === "cricket") {
         return {
           title: "Cricket drill · clear the board",
-          meta: `${s.closed || 0}/7 closed · ${s.darts || 0} darts`,
+          meta: `${s.closed || 0}/7 closed · ${s.visits || 0} visits · ${s.darts || 0} darts`,
           fill: ((s.closed || 0) / 7) * 100,
         };
       }
@@ -919,10 +919,18 @@
   };
   const rateOf = (r) => (typeOf(r) === "Practice · Target" ? pctOf(r) : null);
   const atwRateOf = (r) => (typeOf(r) === "Around the world" ? pctOf(r) : null);
-  const mprOf = (r) => {
-    if (typeOf(r) !== "Cricket") return null;
-    const m = /([\d.]+)\s*MPR/i.exec(String(r.stat));
-    return m ? Number(m[1]) : null;
+  /* Cricket MPR covers matches and the solo drill: match rows carry it in
+     the stat string, drill sessions log a structured `cricket` tally. Rows
+     from older builds without the tally are skipped. */
+  const cricketMprOf = (r) => {
+    if (typeOf(r) === "Cricket") {
+      const m = /([\d.]+)\s*MPR/i.exec(String(r.stat));
+      return m ? Number(m[1]) : null;
+    }
+    if (typeOf(r) === "Practice · Cricket") {
+      return r.cricket && Number.isFinite(r.cricket.mpr) ? r.cricket.mpr : null;
+    }
+    return null;
   };
   const checkoutDartsOf = (r) => {
     const m = /(\d+)\s*dart/.exec(String(r.stat));
@@ -1421,7 +1429,8 @@
     if (!$("#st-results-body")) return;
     const matches = matchRows();
     const practice = practiceRows();
-    const cricket = matches.filter((r) => typeOf(r) === "Cricket");
+    /* Matches and the solo drill both log MPR: one cricket trend. */
+    const cricket = recent.filter((r) => cricketMprOf(r) !== null);
 
     /* summary strip */
     $("#st-matches").textContent = String(matches.length);
@@ -1460,10 +1469,10 @@
     }) > 0;
     toggleCard("#st-01-empty", "#st-01-body", has01);
 
-    /* Cricket — MPR over time */
-    setText("#st-cricket-best", fmt2(statBest(cricket, mprOf)));
-    setText("#st-cricket-avg", fmt2(statMean(cricket, mprOf)));
-    const hasCricket = fillTrend("#st-cricket-chart", "#st-cricket-hint", cricket, mprOf, {
+    /* Cricket — MPR over time (matches and drills) */
+    setText("#st-cricket-best", fmt2(statBest(cricket, cricketMprOf)));
+    setText("#st-cricket-avg", fmt2(statMean(cricket, cricketMprOf)));
+    const hasCricket = fillTrend("#st-cricket-chart", "#st-cricket-hint", cricket, cricketMprOf, {
       format: (v) => v.toFixed(2),
       title: "Cricket marks per round",
     }) > 0;
@@ -1642,7 +1651,7 @@
         rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.progress || 0} / ${s.stations || 21} stations · at ${esc(s.target || "—")}</dd></div>`;
       } else {
         title = "Cricket drill · clear the board";
-        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.closed || 0} / 7 closed · ${s.points || 0} points</dd></div>`;
+        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.closed || 0} / 7 closed · ${s.visits || 0} visits · ${s.darts || 0} darts</dd></div>`;
       }
       rows += `<div class="summary__row"><dt>Started</dt><dd>${timeAgo(g.startedAt)}</dd></div>`;
     } else {
@@ -2283,17 +2292,44 @@
       </div>`;
   }
 
-  /* Solo cricket: close 20→15 + bull; points score on darts at closed numbers. */
+  /* Solo cricket board: the same tap targets as the match board (D, the
+     number, T, plus Miss), with one mark column for the solo player.
+     The drill state keys the bull "25", matching the backend. */
+  function cricketDrillBoardHtml(g) {
+    const marks = g.marks || {};
+    const opens = g.opens || {};
+    const row = (k) => {
+      const key = k === "b" ? "25" : String(k);
+      const m = Number(marks[key]) || 0;
+      const closed = !!opens[key];
+      const shown = closed ? "Ø" : m === 2 ? "X" : m === 1 ? "/" : "·";
+      const t = k === "b" ? "B" : String(k);
+      const where = k === "b" ? "bull" : k;
+      const state = closed ? "closed" : m ? `${m} of 3 marks` : "open";
+      const dc = closed ? " is-done" : "";
+      return `<span class="cboard__cell${closed ? " is-closed" : ""}${dc}"
+          aria-label="${where}: ${state}">${shown}</span>
+        <button type="button" class="cboard__mark cboard__hit${dc}" data-cri="${t}" data-m="2" aria-label="Double ${t === "B" ? "bull" : t}">D</button>
+        <button type="button" class="cboard__tgt cboard__hit${dc}" data-cri="${t}" data-m="1" aria-label="Single ${t === "B" ? "bull" : t}">${t}</button>
+        <button type="button" class="cboard__mark cboard__hit${dc}${k === "b" ? " is-na" : ""}" data-cri="${t}" data-m="3"${k === "b" ? ' aria-label="No treble bull in cricket" disabled' : ` aria-label="Treble ${t}"`}>T</button>`;
+    };
+    return `
+      <section class="cboard" aria-label="Cricket marks board, 20 down to 15 and bull">
+        <div class="cboard__grid cboard__grid--vert cboard__grid--solo">
+          ${row(20)}${row(19)}${row(18)}${row(17)}${row(16)}${row(15)}${row("b")}
+        </div>
+        <div class="cboard__foot">
+          <button type="button" class="cboard__miss" data-miss="1" data-focus-key="cri-miss">Miss</button>
+          <span class="cboard__hint">Tap D, the number or T to score — three darts a visit, no busts. Marks: / = 1, X = 2, Ø = closed. Miss spends a dart and scores nothing.</span>
+        </div>
+      </section>`;
+  }
+
+  /* Solo cricket: close 20→15 + bull. No points — the drill tracks the
+     visits the clear takes and the marks per visit (MPR). */
   function cricketDrillHtml(g) {
-    const nums = [20, 19, 18, 17, 16, 15, 25];
-    const chips = nums.map((n) => {
-      const key = String(n);
-      const m = (g.marks || {})[key] || 0;
-      const open = !!(g.opens || {})[key];
-      const cls = open ? " is-done" : m > 0 ? " is-now" : "";
-      const label = n === 25 ? "B" : String(n);
-      return `<span class="g9chip${cls}">${label}${!open && m > 0 ? `·${m}` : ""}</span>`;
-    }).join("");
+    const visits = Number(g.visits) || 0;
+    const mpr = (Number(g.mpr) || 0).toFixed(2);
     const visit = g.visit || [];
     const visitChips = [0, 1, 2].map((i) => {
       const l = visit[i];
@@ -2303,24 +2339,22 @@
     return `
       <div class="playhero">
         <span class="playhero__label">Cricket drill · clear the board</span>
-        <span class="playhero__big">${g.points}</span>
-        <span class="playhero__route od-nowrap">Points land on numbers you have already closed</span>
+        <span class="playhero__big">${visits}</span>
+        <span class="playhero__route od-nowrap">Visits thrown — three marks close a number</span>
         <div class="playhero__foot">
-          <span class="playhero__sub od-nowrap">Closed ${g.closed} of 7 · ${g.darts} darts thrown</span>
+          <span class="playhero__sub od-nowrap">${g.closed} of 7 closed · ${g.darts} darts thrown · ${mpr} MPR</span>
           <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="7" aria-valuenow="${g.closed}" aria-label="Numbers closed">
             <div class="progress__fill" style="width:${Math.round((g.closed / 7) * 100)}%"></div>
           </div>
         </div>
       </div>
       <div class="playstats">
-        <div class="od-stat"><span class="stat__value">${g.points}</span><span class="stat__label">Points</span></div>
         <div class="od-stat"><span class="stat__value">${g.closed}<span class="stat__unit">/7</span></span><span class="stat__label">Closed</span></div>
+        <div class="od-stat"><span class="stat__value">${visits}</span><span class="stat__label">Visits</span></div>
         <div class="od-stat"><span class="stat__value">${g.darts}</span><span class="stat__label">Darts thrown</span></div>
+        <div class="od-stat"><span class="stat__value">${mpr}</span><span class="stat__label">MPR</span></div>
       </div>
-      <section class="g9board" aria-label="Cricket board">
-        <div class="g9ladder" aria-hidden="true">${chips}</div>
-        <p class="g9hint">Close 20 down to 15 and the bull with three marks. Once a number is closed, every dart thrown at it scores its segment value.</p>
-      </section>
+      ${cricketDrillBoardHtml(g)}
       <section class="visit" aria-labelledby="visit-h">
         <div class="visit__head">
           <h2 class="visit__title" id="visit-h">This visit</h2>
@@ -2328,8 +2362,7 @@
         </div>
         <div class="visit__darts">${visitChips}</div>
         <span class="sr-only">This visit: ${srVisit}</span>
-      </section>
-      ${padSection()}`;
+      </section>`;
   }
 
   /* Solo Bob's 27: 27 points, three darts at each double up the board,
@@ -2727,7 +2760,7 @@
                 ? `${g.target} · ${g.darts} darts thrown, ${Number(g.visits) || 0} visits, ${atwRunRate(g)}% hits, ${g.progress} stations cleared.`
                 : g.practice === "bobs27"
                   ? `Bob's 27: score ${g.score}, at ${g.target}, ${g.hits} hits from ${g.darts} darts.`
-                  : `${g.points} points, ${g.closed} of 7 closed.`;
+                  : `${g.visits} visits, ${g.closed} of 7 closed, ${(Number(g.mpr) || 0).toFixed(2)} MPR.`;
   }
 
   /* ---------- practice drills: every dart is a backend decision ---------- */
@@ -3279,17 +3312,27 @@
           <div class="summary__row"><dt>Accuracy</dt><dd>${rate}% · ${g.hits || 0} hits from ${g.darts || 0} darts</dd></div>
         </dl>`;
     } else {
+      const visits = Number(g.visits) || 0;
+      const marks = Number(g.marks_thrown) || 0;
+      const mpr = Number(g.mpr) || 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · Cricket",
         label: "Clear the board",
         result: "Cleared",
-        stat: `${g.darts} darts · ${g.points} pts`,
+        stat: `${g.darts} darts · ${visits} visits`,
+        cricket: {
+          darts: Number(g.darts) || 0,
+          visits,
+          marks,
+          mpr,
+        },
       });
       summaryHtml = `
         <dl class="summary">
           <div class="summary__row"><dt>Result</dt><dd>Board cleared</dd></div>
           <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
-          <div class="summary__row"><dt>Points</dt><dd>${g.points}</dd></div>
+          <div class="summary__row"><dt>Visits</dt><dd>${visits}</dd></div>
+          <div class="summary__row"><dt>MPR</dt><dd>${mpr.toFixed(2)} · ${marks} marks</dd></div>
         </dl>`;
     }
     active = active.filter((x) => x.id !== g.id);
