@@ -38,6 +38,7 @@ This repo is the darts scoring/practice app (Go backend + static frontend). Keep
 - Cricket drill (solo, `/practice/cricket` in `backend/handlers/practice.go`): no points — it tracks visits and marks per visit (MPR); the play screen reuses the cricket match board (`cboard`) for input. Its recent-results rows carry a structured `cricket` field (darts, visits, marks, mpr) that feeds the stats page's cricket MPR trend alongside match rows — keep that shape stable.
 - Prefer small, focused changes; preserve existing API/style patterns.
 - **Version footer:** `frontend/Dockerfile` bakes `DARTS_VERSION` (git SHA, default `dev`) into `version.json`; `frontend/static/app.js` fetches it on boot and shows it in the page footer (`#app-version` in `index.html`) so you can tell which build is deployed. `frontend/nginx.conf` serves `/version.json` with `Cache-Control: no-cache`. Keep this pipeline intact when touching the frontend Dockerfile, nginx template, or build script.
+- **Two build paths must pass `DARTS_VERSION`:** (1) `build-push-darts.sh` passes the local git short SHA; (2) the in-cluster auto-deploy (`~/k8s` config repo, `apps/darts/auto-deploy/controller.sh`, Kaniko) passes the deployed commit SHA. If either path stops passing the build arg, the footer silently regresses to `dev`.
 - If you add/change endpoints, game modes, or deployment behavior, update this `AGENTS.md` and relevant README/docs.
 
 ## Agent workflow notes
