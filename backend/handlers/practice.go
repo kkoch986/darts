@@ -563,6 +563,66 @@ func StartAtwPractice(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: pid, State: atwDrillState(game)})
 }
 
+func reopenAtwLastVisit(g *engine.AtwGameState) error {
+	p := g.CurrentTurnPlayer()
+	if len(p.TurnDarts) > 0 {
+		return fmt.Errorf("nothing to undo")
+	}
+	if len(g.Visits) == 0 || len(p.History) == 0 {
+		return fmt.Errorf("nothing to undo")
+	}
+	last := g.Visits[len(g.Visits)-1]
+	if last.Player != g.CurrentPlayer {
+		// solo practice should only have player 0
+		return fmt.Errorf("nothing to undo")
+	}
+	n := len(last.Labels)
+	if n <= 0 || n > len(p.History) {
+		return fmt.Errorf("nothing to undo")
+	}
+
+	// Remove last visit record and move its darts back into the current turn.
+	g.Visits = g.Visits[:len(g.Visits)-1]
+	darts := make([]engine.ThrowRecord, n)
+	copy(darts, p.History[len(p.History)-n:])
+	p.History = p.History[:len(p.History)-n]
+	p.TurnDarts = darts
+	p.DartsUsed = len(darts)
+	p.TurnHits = last.Hits
+
+	// Restore progress/marks to the start of that visit.
+	p.Progress, p.Marks = 0, 0
+	for i := len(g.Visits) - 1; i >= 0; i-- {
+		if g.Visits[i].Player == g.CurrentPlayer {
+			p.Progress = g.Visits[i].Step
+			p.Marks = g.Visits[i].MarksAfter
+			break
+		}
+	}
+
+	// Recompute from remaining history + reopened turn to be safe.
+	// (Progress/marks already restored to pre-visit; TurnDarts will be undone one by one.)
+	g.IsOver = false
+	g.Winner = nil
+	if !last.Done && g.Round > 1 && len(g.Players) == 1 {
+		// EndTurn() incremented Round when wrapping to player 0.
+		g.Round--
+	}
+	return nil
+}
+
+func undoAtwPractice(g *engine.AtwGameState) error {
+	err := g.UndoLastThrow()
+	if err == nil {
+		return nil
+	}
+	// If the visit was auto-committed, reopen it then undo one dart.
+	if err := reopenAtwLastVisit(g); err != nil {
+		return fmt.Errorf("nothing to undo")
+	}
+	return g.UndoLastThrow()
+}
+
 func AtwPracticeUndo(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -580,7 +640,7 @@ func AtwPracticeUndo(w http.ResponseWriter, r *http.Request) {
 		practiceMu.Unlock()
 	}
 
-	if err := game.UndoLastThrow(); err != nil {
+	if err := undoAtwPractice(game); err != nil {
 		st := atwDrillState(game)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
