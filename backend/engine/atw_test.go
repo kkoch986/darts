@@ -454,6 +454,65 @@ func TestAtw_UndoVisitRetractsPreviousPlayer(t *testing.T) {
 	}
 }
 
+// --- Visit tally ---
+
+func TestAtw_TallyVisits(t *testing.T) {
+	visits := []AtwVisit{
+		{Player: 0, Leg: 1, Step: 1, Hits: 1, Labels: []string{"S1", "S5", "S6"}},
+		{Player: 1, Leg: 1, Step: 0, Hits: 0, Labels: []string{"S2", "S3", "S4"}},
+		// Thrown from station 2, so not a bull round yet.
+		{Player: 0, Leg: 1, Step: 20, Hits: 3, Labels: []string{"S20", "S7", "S8"}},
+		// Previous visit left the player on the bull: this closes it out.
+		{Player: 0, Leg: 1, Step: 21, Hits: 1, Labels: []string{"25"}, Done: true},
+		// A new leg resets the station, so leg 2's bull visits count again.
+		{Player: 0, Leg: 2, Step: 0, Hits: 0, Labels: []string{"S1", "S2", "S3"}},
+		{Player: 0, Leg: 2, Step: 20, Hits: 3, Labels: []string{"S20", "S9", "S10"}},
+		{Player: 0, Leg: 2, Step: 21, Hits: 2, Labels: []string{"25", "S11"}, Done: true},
+	}
+
+	got := TallyAtwVisits(visits, 0)
+	want := AtwVisitTally{Visits: 6, Darts: 15, Hits: 10, BullRounds: 2}
+	if got != want {
+		t.Fatalf("player 0 tally = %+v, want %+v", got, want)
+	}
+
+	got = TallyAtwVisits(visits, 1)
+	want = AtwVisitTally{Visits: 1, Darts: 3, Hits: 0, BullRounds: 0}
+	if got != want {
+		t.Fatalf("player 1 tally = %+v, want %+v", got, want)
+	}
+}
+
+func TestAtw_TallyCountsStuckBullVisits(t *testing.T) {
+	g := makeTestAtwGame(1, 1)
+	// Clear stations 1-20 one hit per visit, landing exactly on the bull.
+	for n := 1; n <= 20; n++ {
+		atwThrow(t, g, labelForNumber(n))
+		g.EndTurn()
+	}
+	// Two wasted visits on the bull, then close it out.
+	atwThrow(t, g, "S20")
+	atwThrow(t, g, "S19")
+	atwThrow(t, g, "S18")
+	g.EndTurn()
+	atwThrow(t, g, "S17")
+	atwThrow(t, g, "S16")
+	atwThrow(t, g, "S15")
+	g.EndTurn()
+	atwThrow(t, g, "25")
+
+	if !g.IsOver {
+		t.Fatal("expected the bull to close the race")
+	}
+	got := TallyAtwVisits(g.Visits, 0)
+	if got.BullRounds != 3 {
+		t.Fatalf("expected the two stuck visits plus the close-out, got %+v", got)
+	}
+	if got.Visits != 23 || got.Darts != 27 || got.Hits != 21 {
+		t.Fatalf("unexpected tally %+v", got)
+	}
+}
+
 // --- RecomputeScores ---
 
 func labelForNumber(n int) string {

@@ -271,17 +271,18 @@ type AtwHeatVisit struct {
 // AtwPracticeState is the render shape of a solo around the world drill:
 // the engine race lives in an AtwGameState, this flattens it for the UI.
 type AtwPracticeState struct {
-	MarksPer int            `json:"marks_per"`
-	Progress int            `json:"progress"`
-	Marks    int            `json:"marks"`
-	Target   string         `json:"target"`
-	Hits     int            `json:"hits"`
-	Darts    int            `json:"darts"`
-	Visits   int            `json:"visits"`
-	Visit    []string       `json:"visit"`
-	Heatmap  []AtwHeatVisit `json:"heatmap"`
-	Finished bool           `json:"finished"`
-	Message  string         `json:"message"`
+	MarksPer   int            `json:"marks_per"`
+	Progress   int            `json:"progress"`
+	Marks      int            `json:"marks"`
+	Target     string         `json:"target"`
+	Hits       int            `json:"hits"`
+	Darts      int            `json:"darts"`
+	Visits     int            `json:"visits"`
+	BullRounds int            `json:"bull_rounds"`
+	Visit      []string       `json:"visit"`
+	Heatmap    []AtwHeatVisit `json:"heatmap"`
+	Finished   bool           `json:"finished"`
+	Message    string         `json:"message"`
 }
 
 type AtwPracticeResponse struct {
@@ -357,10 +358,12 @@ func atwDrillState(g *engine.AtwGameState) *AtwPracticeState {
 		Darts:    len(p.History) + len(p.TurnDarts),
 		// The engine commits every visit (EndTurn, or the winning dart), so
 		// the committed list is the drill's running visit count.
-		Visits:   len(g.Visits),
-		Visit:    []string{},
-		Heatmap:  atwHeatmap(g),
-		Finished: g.IsOver,
+		Visits: len(g.Visits),
+		// Rounds thrown at the bull station — how long the close-out ran.
+		BullRounds: engine.TallyAtwVisits(g.Visits, g.CurrentPlayer).BullRounds,
+		Visit:      []string{},
+		Heatmap:    atwHeatmap(g),
+		Finished:   g.IsOver,
 	}
 	for _, r := range p.TurnDarts {
 		st.Visit = append(st.Visit, r.Label)

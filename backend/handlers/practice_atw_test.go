@@ -65,6 +65,36 @@ func TestAtwHeatmap_ThreeMarkMode(t *testing.T) {
 	}
 }
 
+func TestAtwDrillState_BullRounds(t *testing.T) {
+	g := newDrill(t, 1)
+	// Close two stations per visit so the race lands on the bull exactly at
+	// a visit boundary.
+	for n := 1; n <= 20; n += 2 {
+		drillThrow(t, g, strconv.Itoa(n))
+		drillThrow(t, g, strconv.Itoa(n+1))
+		drillThrow(t, g, "0")
+	}
+	// Two visits stuck on the bull, then close it out.
+	drillThrow(t, g, "19")
+	drillThrow(t, g, "18")
+	drillThrow(t, g, "17")
+	drillThrow(t, g, "16")
+	drillThrow(t, g, "15")
+	drillThrow(t, g, "14")
+	drillThrow(t, g, "50")
+
+	st := atwDrillState(g)
+	if !st.Finished {
+		t.Fatal("drill should be finished after the bull")
+	}
+	if st.BullRounds != 3 {
+		t.Fatalf("bull rounds = %d, want 3 (two stuck visits plus the close-out)", st.BullRounds)
+	}
+	if st.Visits != 13 {
+		t.Fatalf("visits = %d, want 13", st.Visits)
+	}
+}
+
 func TestAtwHeatmap_BullClosesDrill(t *testing.T) {
 	g := newDrill(t, 1)
 	// Clear stations 1-20 with one hit each, then bull the final station.

@@ -845,12 +845,13 @@ func strPtr(s string) *string {
 }
 
 type matchStats struct {
-	LegsWon     map[string]int         `json:"legs_won"`
-	Averages    map[string]float64     `json:"averages"`
-	MPR         map[string]float64     `json:"mpr"`
-	Checkout    map[string]float64     `json:"checkout_pct"`
-	DartsPerLeg map[string]float64     `json:"darts_per_leg"`
-	Totals      map[string]matchTotals `json:"totals,omitempty"`
+	LegsWon     map[string]int                  `json:"legs_won"`
+	Averages    map[string]float64              `json:"averages"`
+	MPR         map[string]float64              `json:"mpr"`
+	Checkout    map[string]float64              `json:"checkout_pct"`
+	DartsPerLeg map[string]float64              `json:"darts_per_leg"`
+	Totals      map[string]matchTotals          `json:"totals,omitempty"`
+	Atw         map[string]engine.AtwVisitTally `json:"atw,omitempty"`
 }
 
 // matchTotals accumulates a player's darts and scored points across every leg
@@ -1002,6 +1003,23 @@ func computeMatchStats(match *engine.MatchState) matchStats {
 		if checkoutAttempts[p.ID] > 0 {
 			stats.Checkout[p.ID] = float64(checkoutHits[p.ID]) / float64(checkoutAttempts[p.ID]) * 100
 		}
+	}
+
+	if match.Type == "atw" {
+		// A completed match already carries every leg's visits on AtwVisits
+		// (RecordLegWin copies the deciding leg's); a live match is missing
+		// its current leg, so append those visits before tallying.
+		visits := match.AtwVisits
+		if match.Status != "completed" {
+			if _, _, g, ok := match.CurrentGame(); ok {
+				visits = append(append([]engine.AtwVisit{}, match.AtwVisits...), g.Visits...)
+			}
+		}
+		atw := make(map[string]engine.AtwVisitTally, len(match.Players))
+		for i, p := range match.Players {
+			atw[p.ID] = engine.TallyAtwVisits(visits, i)
+		}
+		stats.Atw = atw
 	}
 
 	return stats

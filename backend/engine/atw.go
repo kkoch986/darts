@@ -34,6 +34,41 @@ type AtwVisit struct {
 	Player     int      `json:"player"`
 }
 
+// AtwVisitTally aggregates one player's committed around the world visits:
+// how many visits they threw, the darts and hits in them, and how many
+// visits were thrown at the bull — the rounds spent trying to close it out.
+type AtwVisitTally struct {
+	Visits     int `json:"visits"`
+	Darts      int `json:"darts"`
+	Hits       int `json:"hits"`
+	BullRounds int `json:"bull_rounds"`
+}
+
+// TallyAtwVisits aggregates the given committed visits for one player. Pass
+// the visits in throw order, across legs if the match ran several. A new leg
+// resets the player's station, and a visit thrown while the player sits on
+// the bull (station 20, per AtwHit) counts as a bull round.
+func TallyAtwVisits(visits []AtwVisit, player int) AtwVisitTally {
+	var t AtwVisitTally
+	leg, station := 0, 0
+	for _, v := range visits {
+		if v.Player != player {
+			continue
+		}
+		if v.Leg != leg {
+			leg, station = v.Leg, 0
+		}
+		t.Visits++
+		t.Darts += len(v.Labels)
+		t.Hits += v.Hits
+		if station >= 20 {
+			t.BullRounds++
+		}
+		station = v.Step
+	}
+	return t
+}
+
 type AtwGameState struct {
 	ID            string                `json:"id"`
 	Type          string                `json:"type"`
