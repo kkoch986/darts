@@ -2598,6 +2598,8 @@
       ? g.current.map((v) => (v ? "hit" : "miss")).join(", ")
       : "no darts yet";
     return `
+      <div class="atwplay">
+      <div class="atwplay__col">
       <div class="playhero">
         <span class="playhero__label">Focus segment</span>
         <span class="playhero__big">${esc(targetName(g.target))}</span>
@@ -2626,7 +2628,10 @@
           <button type="button" class="bigbtn bigbtn--miss" data-t="miss" data-focus-key="miss">${ICON.cross}<span>Miss</span></button>
         </div>
         <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${g.done > 0 ? "" : " disabled"}>Undo last dart</button></div>
-      </section>`;
+      </section>
+      </div>
+      ${atwHeatmapHtml(g)}
+      </div>`;
   }
 
   function padSection() {

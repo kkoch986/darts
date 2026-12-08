@@ -219,16 +219,17 @@ type StartTargetPracticeRequest struct {
 // only hits and misses are thrown, the drill counts streaks over a
 // fixed dart budget.
 type TargetPracticeState struct {
-	Target   string `json:"target"`
-	Darts    int    `json:"darts"`
-	Done     int    `json:"done"`
-	Hits     int    `json:"hits"`
-	Streak   int    `json:"streak"`
-	Best     int    `json:"best"`
-	Current  []int  `json:"current"`
-	History  []int  `json:"history,omitempty"`
-	Finished bool   `json:"finished"`
-	Message  string `json:"message"`
+	Target   string         `json:"target"`
+	Darts    int            `json:"darts"`
+	Done     int            `json:"done"`
+	Hits     int            `json:"hits"`
+	Streak   int            `json:"streak"`
+	Best     int            `json:"best"`
+	Current  []int          `json:"current"`
+	History  []int          `json:"history,omitempty"`
+	Heatmap  []AtwHeatVisit `json:"heatmap,omitempty"`
+	Finished bool           `json:"finished"`
+	Message  string         `json:"message"`
 }
 
 type TargetPracticeResponse struct {
@@ -270,6 +271,7 @@ func StartTargetPractice(w http.ResponseWriter, r *http.Request) {
 		Darts:   req.Darts,
 		Current: []int{},
 	}
+	state.syncHeatmap()
 
 	id := uuid.New().String()
 	practiceMu.Lock()
@@ -293,6 +295,7 @@ func TargetPracticeUndo(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "practice session not found", http.StatusNotFound)
 			return
 		}
+		state.syncHeatmap()
 		practiceMu.Lock()
 		targetGames[id] = state
 		practiceMu.Unlock()
@@ -323,6 +326,7 @@ func TargetPracticeThrow(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "practice session not found", http.StatusNotFound)
 			return
 		}
+		state.syncHeatmap()
 		practiceMu.Lock()
 		targetGames[id] = state
 		practiceMu.Unlock()
@@ -339,6 +343,30 @@ func TargetPracticeThrow(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(TargetPracticeResponse{PracticeID: id, State: state})
+}
+
+func targetHeatmap(history []int) []AtwHeatVisit {
+	rows := make([]AtwHeatVisit, 0, (len(history)+2)/3)
+	for i, v := range history {
+		if i%3 == 0 {
+			rows = append(rows, AtwHeatVisit{Station: strconv.Itoa(i/3 + 1)})
+		}
+		result := "miss"
+		if v == 1 {
+			result = "hit"
+		}
+		row := &rows[len(rows)-1]
+		row.Results = append(row.Results, result)
+	}
+	return rows
+}
+
+func (s *TargetPracticeState) syncHeatmap() {
+	h := s.History
+	if len(h) == 0 && len(s.Current) > 0 {
+		h = s.Current
+	}
+	s.Heatmap = targetHeatmap(h)
 }
 
 // ThrowHit applies one self-reported target practice dart: a completed
@@ -375,6 +403,7 @@ func (s *TargetPracticeState) ThrowHit(hit bool) {
 	if s.Done >= s.Darts {
 		s.Finished = true
 	}
+	s.syncHeatmap()
 }
 
 // UndoLastThrow removes the last recorded dart and rebuilds the derived state.
@@ -425,6 +454,7 @@ func (s *TargetPracticeState) rebuildFromHistory() {
 	if s.Done >= s.Darts && s.Darts > 0 {
 		s.Finished = true
 	}
+	s.syncHeatmap()
 }
 
 /* ---------- around the world drill ---------- */
