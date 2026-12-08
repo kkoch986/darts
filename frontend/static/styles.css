@@ -575,6 +575,21 @@ svg { display: block; }
 .tab.is-active { color: var(--emerald-400); }
 
 /* ============================================================
+   Footer — deployed version
+   ============================================================ */
+.appfooter {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 0 var(--s4) var(--s5);
+  display: flex; justify-content: center;
+}
+.appfooter__version {
+  font-size: var(--fs-tiny); font-weight: 600;
+  letter-spacing: 0.06em; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
    Scrim + sheet
    ============================================================ */
 .scrim {
@@ -654,7 +669,8 @@ svg { display: block; }
 body.is-play { padding-bottom: 0; }
 body.is-play .appbar,
 body.is-play .page,
-body.is-play .tabbar { display: none; }
+body.is-play .tabbar,
+body.is-play .appfooter { display: none; }
 
 .play[hidden] { display: none; }
 

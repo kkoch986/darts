@@ -18,9 +18,17 @@ fi
 echo "==> Building backend"
 docker build -f ./backend/Dockerfile -t "$BACKEND_TAG" ./backend
 
+# Frontend version baked into the image (version.json, shown in the UI footer)
+# so deployed clients can see which build is running; falls back to "dev"
+# outside a git checkout.
+VERSION="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then VERSION="${VERSION}-dirty"; fi
+echo "==> Frontend version: $VERSION"
+
 echo "==> Building frontend (DARTS_BACKEND_HOST=darts-backend)"
 docker build \
   --build-arg DARTS_BACKEND_HOST=darts-backend \
+  --build-arg DARTS_VERSION="$VERSION" \
   -f ./frontend/Dockerfile \
   -t "$FRONTEND_TAG" \
   ./frontend

@@ -19,7 +19,7 @@ This repo is the darts scoring/practice app (Go backend + static frontend). Keep
   - `nginx.conf` — nginx template (backend host substituted via `DARTS_BACKEND_HOST`).
 - `docker-compose.yml` — local stack (backend `:8080`, frontend `:8081`).
 - `k8s/` — app k8s manifests for this repo; cluster ops/config may also be managed in the separate `k8s` config repo.
-- `build-push-darts.sh` — build/push helper script.
+- `build-push-darts.sh` — build/push helper script; passes the git SHA (or `<sha>-dirty`) as the frontend `DARTS_VERSION` build-arg.
 
 ## Local dev / verification
 - Backend (preferred checks before/after backend changes):
@@ -36,6 +36,7 @@ This repo is the darts scoring/practice app (Go backend + static frontend). Keep
 - ATW drill state includes visit/accuracy stats; practice handlers and static UI both participate. Check `backend/handlers/practice.go`, `backend/engine/atw.go`, and `frontend/static/app.js` for ATW changes.
 - Bob's 27 drill: solo run in `backend/engine/bobs27.go` + `backend/handlers/practice_bobs27.go` (`/practice/bobs27`), self-reported hit/miss darts, hard/reverse/even options. Its recent-results rows carry a structured `bob` field (score, hits, darts, per-double tallies) that the stats page reads for the "Bob's 27" card — keep that shape stable.
 - Prefer small, focused changes; preserve existing API/style patterns.
+- **Version footer:** `frontend/Dockerfile` bakes `DARTS_VERSION` (git SHA, default `dev`) into `version.json`; `frontend/static/app.js` fetches it on boot and shows it in the page footer (`#app-version` in `index.html`) so you can tell which build is deployed. `frontend/nginx.conf` serves `/version.json` with `Cache-Control: no-cache`. Keep this pipeline intact when touching the frontend Dockerfile, nginx template, or build script.
 - If you add/change endpoints, game modes, or deployment behavior, update this `AGENTS.md` and relevant README/docs.
 
 ## Agent workflow notes
