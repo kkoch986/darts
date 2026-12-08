@@ -340,6 +340,7 @@
   let goHomeAfterSheet = false;
   let aiTimer = null;
   let aiPlay = null;
+  let pendingAiFinal = null;
   /* active matches fetched from the backend for the home list */
   let matchList = [];
 
@@ -3608,23 +3609,22 @@
   async function handleMatchResponse(id, resp, depth = 0) {
     if (playId !== id || !resp || !resp.match) return;
     const m = resp.match;
-    const legChanged = (m.current_game_index || 0) !== playGameIndex;
+    const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
+    if (turns.length) {
+      /* Defer applying AI results until the throw modal replay finishes,
+         so scores/wins are not visible behind it. */
+      const legChanged = (m.current_game_index || 0) !== playGameIndex;
+      pendingAiFinal = { match: m, resp, legChanged };
+      if (pendingVisitMsg) { playMsg = pendingVisitMsg; pendingVisitMsg = ""; }
+      startAiReplay(m, turns);
+      return;
+    }
     playMatch = m;
     playGameIndex = m.current_game_index || 0;
 
     if (m.status === "completed") {
       renderPlay();
       finishMatch(m);
-      return;
-    }
-
-    /* Bot reply: play the returned darts one at a time — in the throw modal
-       and on the scoreboard. The backend already handed the turn back after
-       the bot visit, so key the replay off ai_turns, not the current turn. */
-    const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
-    if (turns.length) {
-      if (pendingVisitMsg) { playMsg = pendingVisitMsg; pendingVisitMsg = ""; }
-      startAiReplay(m, turns);
       return;
     }
 
@@ -3752,29 +3752,54 @@
   function finishAiReplay() {
     clearInterval(aiTimer);
     closeAiModal();
-    const legIndex = aiPlay ? aiPlay.legIndex : 0;
     const lastGroup = aiPlay && aiPlay.groups.length ? aiPlay.groups[aiPlay.groups.length - 1] : null;
     aiPlay = null;
-    const m = playMatch;
-    const legChanged = !m || m.status === "completed" || (m.current_game_index || 0) !== legIndex;
-    if (m && !legChanged && lastGroup) {
-      const view = matchView(m);
-      const rows = view.history.filter((h) => h.name === lastGroup.name);
-      const last = rows[rows.length - 1];
-      if (last) {
-        if (m.type === "cricket") {
-          playMsg = `Visit: ${last.marks} mark${last.marks === 1 ? "" : "s"}, ${last.pts ? `+${last.pts} points` : "no points"}. ${throwerName(m)} to throw.`;
-        } else if (m.type === "atw") {
-          const marksMode = ((m.current_game_state || {}).marks_per || 1) === 3;
-          const tally = marksMode
-            ? `${last.marks} mark${last.marks === 1 ? "" : "s"}`
-            : `${last.hits} hit${last.hits === 1 ? "" : "s"}`;
-          playMsg = `Visit: ${tally}. ${throwerName(m)} to throw.`;
-        } else {
-          playMsg = `Visit: ${last.score}. ${throwerName(m)} to throw.`;
-        }
+    if (pendingAiFinal) {
+      const fin = pendingAiFinal;
+      pendingAiFinal = null;
+      const m = fin.match;
+      playMatch = m;
+      playGameIndex = m.current_game_index || 0;
+      if (m.status === "completed") {
+        renderPlay();
+        finishMatch(m);
+        return;
       }
+      if (fin.resp && fin.resp.error) {
+        playMsg = bustMessage(fin.resp.error, m);
+      } else if (fin.legChanged) {
+        playMsg = `Leg ${(m.current_game_index || 0) + 1} — ${throwerName(m)} throws first.`;
+      } else if (lastGroup) {
+        const view = matchView(m);
+        const rows = view.history.filter((h) => h.name === lastGroup.name);
+        const last = rows[rows.length - 1];
+        if (last) {
+          if (m.type === "cricket") {
+            playMsg = `Visit: ${last.marks} mark${last.marks === 1 ? "" : "s"}, ${last.pts ? `+${last.pts} points` : "no points"}. ${throwerName(m)} to throw.`;
+          } else if (m.type === "atw") {
+            const marksMode = ((m.current_game_state || {}).marks_per || 1) === 3;
+            const tally = marksMode
+              ? `${last.marks} mark${last.marks === 1 ? "" : "s"}`
+              : `${last.hits} hit${last.hits === 1 ? "" : "s"}`;
+            playMsg = `Visit: ${tally}. ${throwerName(m)} to throw.`;
+          } else {
+            playMsg = `Visit: ${last.score}. ${throwerName(m)} to throw.`;
+          }
+        } else {
+          playMsg = `${throwerName(m)} to throw.`;
+        }
+      } else {
+        playMsg = `${throwerName(m)} to throw.`;
+      }
+      if (currentIsBot(m)) {
+        renderPlay();
+        endMatchTurn(0);
+        return;
+      }
+      renderPlay();
+      return;
     }
+    // fallback (no pending final)
     renderPlay();
   }
 
