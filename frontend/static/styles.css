@@ -994,44 +994,8 @@ body.is-play .appfooter { display: none; }
   .statstrip--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-.stats-grid { display: grid; gap: var(--s5); }
-@media (min-width: 768px) {
-  .stats-grid { grid-template-columns: 1fr 1fr; }
-  .stats-grid > .stats-span { grid-column: 1 / -1; }
-}
-
-.stats-group {
-  grid-column: 1 / -1;
-  font-family: var(--font-display); font-weight: 600;
-  font-size: var(--fs-sm); letter-spacing: 0.12em; text-transform: uppercase;
-  color: var(--emerald-400);
-}
-.stats-card { align-self: start; }
-.stats-card > .panel__head { margin-bottom: var(--s3); }
-.stats-card__body { display: grid; gap: var(--s4); }
-.stats-card__body[hidden] { display: none; }
-.stats-card__body .trend__hint { margin-top: calc(var(--s2) * -1); }
-
-.gamefacts {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s2);
-}
-.gamefacts--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.gamefacts > div {
-  display: grid; gap: 2px; min-width: 0;
-  padding: var(--s3);
-  border: 1px solid var(--border-soft); border-radius: var(--r-md);
-  background: rgba(15, 23, 42, 0.4);
-}
-.gamefacts dt {
-  font-size: var(--fs-tiny); letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--muted);
-}
-.gamefacts dd {
-  margin: 0; font-family: var(--font-display); font-weight: 600;
-  font-size: var(--fs-lg); color: var(--text-strong);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* spacing between the tabbed stats shell and the roster panel below it */
+.page.stats > .panel { margin-top: var(--s5); }
 
 .panel__sub {
   font-family: var(--font-display); font-weight: 600;
@@ -1113,7 +1077,7 @@ body.is-play .appfooter { display: none; }
   color: var(--muted-strong);
   border-radius: var(--r-md);
   padding: 12px 14px;
-  min-height: var(--touch);
+  min-height: 44px;
   font: inherit;
   font-family: var(--font-display);
   font-size: var(--fs-sm);
