@@ -560,6 +560,62 @@
     }, 2600);
   }
 
+  /* ---------- new-version detection ---------- */
+  /* The frontend image bakes a version.json at build time (frontend/Dockerfile,
+     fed by build-push-darts.sh). Poll it and prompt for a reload when a newer
+     deploy lands, so an open tab doesn't sit on a stale UI. The prompt is
+     click-to-reload on purpose: a game may be in progress and we never want to
+     yank the screen mid-throw. */
+  const UPDATE_POLL_MS = 5 * 60 * 1000;
+  let deployedVersion = null;    // version this page loaded against
+  let updatePromptShown = false;
+  let lastUpdateCheckAt = 0;
+
+  async function fetchDeployedVersion() {
+    const res = await fetch("version.json", { cache: "no-store" });
+    if (!res.ok) return null;
+    const type = res.headers.get("content-type") || "";
+    if (!type.includes("application/json")) return null; // SPA fallback served index.html
+    const data = await res.json();
+    return data && typeof data.version === "string" && data.version ? data.version : null;
+  }
+
+  function showUpdatePrompt() {
+    if (updatePromptShown) return;
+    updatePromptShown = true;
+    const box = $("#toaster");
+    const el = document.createElement("div");
+    el.className = "toast toast--update";
+    el.setAttribute("role", "alert");
+    el.innerHTML = '<span class="toast__dot" aria-hidden="true"></span>' +
+      "<span>A new version is available.</span>" +
+      '<button type="button" class="btn btn--primary toast__action">Reload</button>';
+    el.querySelector(".toast__action").addEventListener("click", () => window.location.reload());
+    box.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("is-in"));
+  }
+
+  async function checkForUpdate() {
+    if (updatePromptShown) return;
+    lastUpdateCheckAt = Date.now();
+    let version = null;
+    try { version = await fetchDeployedVersion(); } catch { return; } // offline, or version.json not deployed
+    if (!version) return;
+    if (deployedVersion === null) { deployedVersion = version; return; } // first read is the baseline
+    if (version !== deployedVersion) showUpdatePrompt();
+  }
+
+  function startUpdateWatch() {
+    checkForUpdate();
+    setInterval(checkForUpdate, UPDATE_POLL_MS);
+    /* Re-check when the tab/PWA returns to the foreground, throttled. */
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastUpdateCheckAt < 60 * 1000) return;
+      checkForUpdate();
+    });
+  }
+
   /* ---------- segmented controls ---------- */
   function bindSegGroup(container, attr, onPick, forceDefault) {
     container.addEventListener("click", (e) => {
@@ -3934,6 +3990,7 @@
     booted = true;
     hydrateOpponents();
     loadAppVersion();
+    startUpdateWatch();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

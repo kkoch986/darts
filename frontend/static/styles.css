@@ -728,6 +728,11 @@ svg { display: block; }
 .toast.is-in { transform: translateY(0); opacity: 1; }
 .toast__dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--emerald-400); flex: none; }
 
+/* Update-available toast: stays until the user clicks Reload, so it must
+   re-enable pointer events (the toaster itself is click-through). */
+.toast--update { pointer-events: auto; }
+.toast__action { margin-left: auto; padding: 7px 14px; font-size: var(--fs-xs); }
+
 /* ============================================================
    Play view — practice screens
    ============================================================ */
