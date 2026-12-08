@@ -1663,12 +1663,6 @@
     if (r.a && r.b) return `${r.a} vs ${r.b}`;
     return r.label || "—";
   }
-  function statsWinSide(r) {
-    if (!r || !r.a) return "";
-    return r.winner === "a" ? r.a : r.b;
-  }
-  function pctRound(v) { return Number.isFinite(v) ? `${Math.round(v)}%` : "—"; }
-
   function statsModes(tab) {
     const matches = matchRows();
     const practice = practiceRows();

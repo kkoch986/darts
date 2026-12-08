@@ -1116,7 +1116,7 @@ body.is-play .appfooter { display: none; }
   flex: none;
 }
 .stats-navbtn.is-active .stats-navbtn__count {
-  color: var(--emerald-300);
+  color: var(--emerald-400);
   border-color: rgba(52, 211, 153, 0.25);
   background: rgba(4, 120, 87, 0.18);
 }
