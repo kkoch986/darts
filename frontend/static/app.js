@@ -2835,15 +2835,17 @@
         <div class="visit__darts">${chips}</div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
-      <section class="mhist" aria-label="Visit log">
-        <div class="visit__head">
-          <h2 class="visit__title">Visit log</h2>
-          <span class="visit__idx od-nowrap">${zeros} scoreless visit${zeros === 1 ? "" : "s"}</span>
-        </div>
-        <ol class="mhist__list">${histHtml}</ol>
-        ${more}
-      </section>
-      ${g.finished ? "" : padSection()}`;
+      <div class="x01-play">
+        ${g.finished ? "" : padSection()}
+        <section class="mhist" aria-label="Visit log">
+          <div class="visit__head">
+            <h2 class="visit__title">Visit log</h2>
+            <span class="visit__idx od-nowrap">${zeros} scoreless visit${zeros === 1 ? "" : "s"}</span>
+          </div>
+          <ol class="mhist__list">${histHtml}</ol>
+          ${more}
+        </section>
+      </div>`;
   }
 
   /* ---------- match play: scoreboard, history ---------- */

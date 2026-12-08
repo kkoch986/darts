@@ -1320,6 +1320,22 @@ body.is-play .appfooter { display: none; }
 .mhist__more { font-size: var(--fs-tiny); color: var(--faint); text-align: center; }
 .mhist__empty { font-size: var(--fs-xs); color: var(--muted); text-align: center; padding: var(--s3) 0; }
 
+/* 301 drill: keep the score input and visit log side by side so the growing
+   log never pushes the keypad out of reach (input stays first on narrow screens). */
+.x01-play {
+  display: grid;
+  gap: var(--s4);
+  align-items: start;
+}
+@media (min-width: 860px) {
+  .x01-play {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+  .x01-play > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ============================================================
     Cricket — marks board (15–20 + bull)
     ============================================================ */
