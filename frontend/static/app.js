@@ -1041,24 +1041,6 @@
       .join("");
   }
 
-  function renderBobsDoubles(rows) {
-    const hitEl = $("#st-bobs-hit");
-    const missEl = $("#st-bobs-miss");
-    if (!hitEl || !missEl) return;
-    const tally = bobsDoubleTally(rows);
-    const entries = Object.keys(tally).map((k) => [k, tally[k]]);
-    const byHit = entries
-      .filter(([, v]) => v.hits > 0)
-      .sort((a, b) => b[1].hits - a[1].hits || Number(a[0]) - Number(b[0]))
-      .slice(0, 3);
-    const byMiss = entries
-      .filter(([, v]) => v.darts - v.hits > 0)
-      .sort((a, b) => (b[1].darts - b[1].hits) - (a[1].darts - a[1].hits) || Number(a[0]) - Number(b[0]))
-      .slice(0, 3);
-    hitEl.innerHTML = bobsDoubleListHtml(byHit, (v) => `${v.hits} hit${v.hits === 1 ? "" : "s"}`);
-    missEl.innerHTML = bobsDoubleListHtml(byMiss, (v) => `${v.darts - v.hits} miss${v.darts - v.hits === 1 ? "" : "es"}`);
-  }
-
   function renderHubRecent() {
     if (!$("#hub-recent-body")) return;
     const rows = practiceRows();
@@ -1497,11 +1479,9 @@
   }
 
   function renderStats() {
-    if (!$("#st-results-body")) return;
+    if (!$("#stats-match-detail")) return;
     const matches = matchRows();
     const practice = practiceRows();
-    /* Matches and the solo drill both log MPR: one cricket trend. */
-    const cricket = recent.filter((r) => cricketMprOf(r) !== null);
 
     /* summary strip */
     $("#st-matches").textContent = String(matches.length);
@@ -1531,130 +1511,378 @@
     $("#st-rate").textContent = bestRate === null ? "—" : `${bestRate}%`;
     $("#st-rate-note").textContent = bestRate === null ? "No Target sessions yet" : bestRateFrom;
 
-    /* 01 — 3-dart average over time */
-    setText("#st-01-best", fmt1(statBest(matches, avgOf)));
-    setText("#st-01-avg", fmt1(statMean(matches, avgOf)));
-    const has01 = fillTrend("#st-01-chart", "#st-01-hint", matches, avgOf, {
-      format: (v) => v.toFixed(1),
-      title: "01 3-dart average",
-    }) > 0;
-    toggleCard("#st-01-empty", "#st-01-body", has01);
-
-    /* Cricket — MPR over time (matches and drills) */
-    setText("#st-cricket-best", fmt2(statBest(cricket, cricketMprOf)));
-    setText("#st-cricket-avg", fmt2(statMean(cricket, cricketMprOf)));
-    const hasCricket = fillTrend("#st-cricket-chart", "#st-cricket-hint", cricket, cricketMprOf, {
-      format: (v) => v.toFixed(2),
-      title: "Cricket marks per round",
-    }) > 0;
-    toggleCard("#st-cricket-empty", "#st-cricket-body", hasCricket);
-
-    /* Around the World — running totals across every ATW session, then the
-       per-match hit rate. Only sessions logged with a structured tally feed
-       the totals; rows from older builds are skipped. */
-    const tallied = recent.filter((r) => r.atw);
-    const totals = tallied.reduce((acc, r) => ({
-      visits: acc.visits + Number(r.atw.visits || 0),
-      darts: acc.darts + Number(r.atw.darts || 0),
-      hits: acc.hits + Number(r.atw.hits || 0),
-      bull: acc.bull + Number(r.atw.bull_rounds || 0),
-    }), { visits: 0, darts: 0, hits: 0, bull: 0 });
-    const totalsEl = $("#st-atw-totals");
-    if (totalsEl) totalsEl.hidden = tallied.length === 0;
-    setText("#st-atw-visits", String(totals.visits));
-    setText("#st-atw-acc", totals.darts ? fmtPct((totals.hits / totals.darts) * 100) : "—");
-    setText("#st-atw-bull", String(totals.bull));
-
-    const atw = matches.filter((r) => typeOf(r) === "Around the world");
-    setText("#st-atw-best", fmtPct(statBest(atw, atwRateOf)));
-    setText("#st-atw-avg", fmtPct(statMean(atw, atwRateOf)));
-    const hasAtw = fillTrend("#st-atw-chart", "#st-atw-hint", atw, atwRateOf, {
-      format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Around the World hit rate",
-    }) > 0;
-    /* Drill-only players have totals but no match trend: keep the trend body
-       hidden and don't show the empty state above their totals. */
-    const atwEmpty = $("#st-atw-empty");
-    const atwBody = $("#st-atw-body");
-    if (atwEmpty) atwEmpty.hidden = hasAtw || tallied.length > 0;
-    if (atwBody) atwBody.hidden = !hasAtw;
-
-    /* Target — session hit rate over time */
-    const targets = practice.filter((r) => typeOf(r) === "Practice · Target");
-    setText("#st-target-best", fmtPct(statBest(targets, rateOf)));
-    setText("#st-target-avg", fmtPct(statMean(targets, rateOf)));
-    const hasTargets = fillTrend("#st-target-chart", "#st-target-hint", targets, rateOf, {
-      format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Target hit rate",
-    }) > 0;
-    toggleCard("#st-target-empty", "#st-target-body", hasTargets);
-
-    /* Checkout — cleared vs stopped, clear rate, fastest and average darts */
-    const checkouts = practice.filter((r) => typeOf(r) === "Practice · Checkout");
-    const cleared = checkouts.filter((r) => r.result === "Cleared");
-    const clearDarts = statValues(cleared, clearDartsOf);
-    const fastestClear = clearDarts.length
-      ? clearDarts.reduce((best, x) => (x.v < best.v ? x : best))
-      : null;
-    setText("#st-co-cleared", String(cleared.length));
-    setText("#st-co-stopped", String(checkouts.length - cleared.length));
-    setText("#st-co-rate", checkouts.length
-      ? fmtPct((cleared.length / checkouts.length) * 100) : "—");
-    setText("#st-co-fastest", fastestClear
-      ? `${fastestClear.v} ${fastestClear.v === 1 ? "dart" : "darts"} · ${fastestClear.r.label}`
-      : "—");
-    setText("#st-co-avg", clearDarts.length
-      ? `${fmt1(clearDarts.reduce((sum, x) => sum + x.v, 0) / clearDarts.length)} darts`
-      : "—");
-    const hasCheckouts = fillTrend("#st-checkout-chart", "#st-checkout-hint", checkouts, checkoutDartsOf, {
-      format: (v) => `${Math.round(v)} ${Math.round(v) === 1 ? "dart" : "darts"}`,
-      axisFormat: (v) => String(Math.round(v)),
-      title: "Checkout darts used",
-      dotClassOf: (r) => (r.result === "Cleared" ? "" : "trend__dot--miss"),
-    }) > 0;
-    toggleCard("#st-checkout-empty", "#st-checkout-body", hasCheckouts);
-
-    /* 301 drill — averages plus running visit/bust/scoreless totals */
-    const x01 = x01Rows();
-    setText("#st-x01-best", fmt1(statBest(x01, x01Avg3Of)));
-    setText("#st-x01-avg", fmt1(statMean(x01, x01Avg3Of)));
-    setText("#st-x01-avg1", fmt1(statMean(x01, x01Avg1Of)));
-    const x01Totals = x01.reduce((acc, r) => {
-      const d = r.x01 || {};
-      return {
-        visits: acc.visits + (Number(d.visits) || 0),
-        busts: acc.busts + (Number(d.busts) || 0),
-        zeros: acc.zeros + (Number(d.zero_visits) || 0),
-      };
-    }, { visits: 0, busts: 0, zeros: 0 });
-    setText("#st-x01-sessions", String(x01.length));
-    setText("#st-x01-visits", String(x01Totals.visits));
-    setText("#st-x01-busts", String(x01Totals.busts));
-    setText("#st-x01-zeros", String(x01Totals.zeros));
-    const hasX01 = fillTrend("#st-x01-chart", "#st-x01-hint", x01, x01Avg3Of, {
-      format: (v) => v.toFixed(1),
-      title: "301 drill 3-dart average",
-    }) > 0;
-    toggleCard("#st-x01-empty", "#st-x01-body", hasX01);
-
-    /* Bob's 27 — final score trend, accuracy, hits per game, doubles tally */
-    const bobs = bobsRows();
-    const bestBobsScore = statBest(bobs, bobsScoreOf);
-    setText("#st-bobs-best", bestBobsScore === null ? "—" : String(Math.round(bestBobsScore)));
-    setText("#st-bobs-acc", fmtPct(statMean(bobs, bobsAccOf)));
-    setText("#st-bobs-hits", fmt1(statMean(bobs, bobsHitsOf)));
-    const hasBobs = fillTrend("#st-bobs-chart", "#st-bobs-hint", bobs, bobsScoreOf, {
-      format: (v) => `${Math.round(v)} pts`,
-      axisFormat: (v) => String(Math.round(v)),
-      title: "Bob's 27 final score",
-    }) > 0;
-    toggleCard("#st-bobs-empty", "#st-bobs-body", hasBobs);
-    renderBobsDoubles(bobs);
-
-    /* all results */
-    $("#st-results-empty").hidden = recent.length > 0;
-    $("#st-results-wrap").hidden = recent.length === 0;
-    $("#st-results-body").innerHTML = recent.map(resultRowHtml).join("");
+    renderStatsSection("match");
+    renderStatsSection("practice");
+    syncStatsTabs();
   }
 
+  const statsState = { tab: "match", mode: { match: "01", practice: "target" } };
+
+  function statsWhen(r) {
+    return r && Number.isFinite(r.at) ? fullDate(r.at) : (r && r.when) || "—";
+  }
+  function statsMatchup(r) {
+    if (!r) return "—";
+    if (r.a && r.b) return `${r.a} vs ${r.b}`;
+    return r.label || "—";
+  }
+  function statsWinSide(r) {
+    if (!r || !r.a) return "";
+    return r.winner === "a" ? r.a : r.b;
+  }
+  function pctRound(v) { return Number.isFinite(v) ? `${Math.round(v)}%` : "—"; }
+
+  function statsModes(tab) {
+    const matches = matchRows();
+    const practice = practiceRows();
+    if (tab === "match") {
+      return [
+        {
+          id: "01", label: "01", desc: "X01 matches (101/301/501)", rows: matches.filter(is01),
+          metrics(rows) {
+            const last = rows.length ? avgOf(rows[0]) : null;
+            return [
+              { label: "Matches", value: String(rows.length) },
+              { label: "Best avg", value: fmt1(statBest(rows, avgOf)) },
+              { label: "Average avg", value: fmt1(statMean(rows, avgOf)) },
+              { label: "Latest avg", value: last !== null ? last.toFixed(1) : "—" },
+            ];
+          },
+          chart: { valueOf: avgOf, opts: { format: (v) => v.toFixed(1), title: "01 3-dart average" }, hint: "Plotted by completion date, oldest to newest." },
+          columns: ["When", "Matchup", "Result", "3-dart avg"],
+          row(r) { return [statsWhen(r), statsMatchup(r), r.result || "—", (avgOf(r) !== null ? avgOf(r).toFixed(1) : (r.stat || "—"))]; },
+          emptyTitle: "No 01 matches yet",
+          emptyBody: "Finish an 01 match to see your average trend and match history.",
+        },
+        {
+          id: "cricket", label: "Cricket", desc: "Cricket matches", rows: matches.filter((r) => typeOf(r) === "Cricket"),
+          metrics(rows) {
+            const last = rows.length ? cricketMprOf(rows[0]) : null;
+            return [
+              { label: "Matches", value: String(rows.length) },
+              { label: "Best MPR", value: fmt2(statBest(rows, cricketMprOf)) },
+              { label: "Average MPR", value: fmt2(statMean(rows, cricketMprOf)) },
+              { label: "Latest MPR", value: last !== null ? last.toFixed(2) : "—" },
+            ];
+          },
+          chart: { valueOf: cricketMprOf, opts: { format: (v) => v.toFixed(2), title: "Cricket marks per round" }, hint: "Marks per round by completion date, oldest to newest." },
+          columns: ["When", "Matchup", "Result", "MPR"],
+          row(r) { const v = cricketMprOf(r); return [statsWhen(r), statsMatchup(r), r.result || "—", v !== null ? v.toFixed(2) : (r.stat || "—")]; },
+          emptyTitle: "No Cricket matches yet",
+          emptyBody: "Finish a Cricket match to see your marks-per-round trend and history.",
+        },
+        {
+          id: "atw", label: "Around the World", desc: "Around the World matches", rows: matches.filter((r) => typeOf(r) === "Around the world"),
+          metrics(rows) {
+            const tallied = rows.filter((r) => r.atw);
+            const totals = tallied.reduce((acc, r) => ({
+              visits: acc.visits + Number(r.atw.visits || 0),
+              darts: acc.darts + Number(r.atw.darts || 0),
+              hits: acc.hits + Number(r.atw.hits || 0),
+              bull: acc.bull + Number(r.atw.bull_rounds || 0),
+            }), { visits: 0, darts: 0, hits: 0, bull: 0 });
+            return [
+              { label: "Matches", value: String(rows.length) },
+              { label: "Best hit rate", value: fmtPct(statBest(rows, atwRateOf)) },
+              { label: "Avg hit rate", value: fmtPct(statMean(rows, atwRateOf)) },
+              { label: "Visits (logged)", value: tallied.length ? String(totals.visits) : "—" },
+              { label: "Accuracy (logged)", value: totals.darts ? fmtPct((totals.hits / totals.darts) * 100) : "—" },
+              { label: "Rounds at bull", value: tallied.length ? String(totals.bull) : "—" },
+            ];
+          },
+          metricsClass: "stats-metrics--3",
+          chart: { valueOf: atwRateOf, opts: { format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Around the World hit rate" }, hint: "Hit rate by completion date, oldest to newest." },
+          columns: ["When", "Matchup", "Result", "Hit rate"],
+          row(r) { const v = atwRateOf(r); return [statsWhen(r), statsMatchup(r), r.result || "—", v !== null ? fmtPct(v) : (r.stat || "—")]; },
+          emptyTitle: "No Around the World matches yet",
+          emptyBody: "Finish an Around the World race to see your hit-rate trend and history.",
+        },
+      ];
+    }
+
+    const atwDrills = recent.filter((r) => typeOf(r) === "Practice · ATW");
+    return [
+      {
+        id: "target", label: "Target", desc: "Target practice sessions", rows: practice.filter((r) => typeOf(r) === "Practice · Target"),
+        metrics(rows) {
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Best hit rate", value: fmtPct(statBest(rows, rateOf)) },
+            { label: "Avg hit rate", value: fmtPct(statMean(rows, rateOf)) },
+            { label: "Last session", value: rows.length ? (rateOf(rows[0]) !== null ? fmtPct(rateOf(rows[0])) : "—") : "—" },
+          ];
+        },
+        chart: { valueOf: rateOf, opts: { format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Target hit rate" }, hint: "Session hit rate by completion date, oldest to newest." },
+        columns: ["When", "Target", "Result", "Hit rate"],
+        row(r) { const v = rateOf(r); return [statsWhen(r), r.label || "—", r.result || "—", v !== null ? fmtPct(v) : (r.stat || "—")]; },
+        emptyTitle: "No Target sessions yet",
+        emptyBody: "Finish a target practice session to see your hit-rate trend and history.",
+      },
+      {
+        id: "checkout", label: "Checkout", desc: "Checkout practice sessions", rows: practice.filter((r) => typeOf(r) === "Practice · Checkout"),
+        metrics(rows) {
+          const cleared = rows.filter((r) => r.result === "Cleared");
+          const clearDarts = statValues(cleared, clearDartsOf);
+          const fastest = clearDarts.length ? clearDarts.reduce((best, x) => (x.v < best.v ? x : best)) : null;
+          const avgDarts = clearDarts.length ? (clearDarts.reduce((sum, x) => sum + x.v, 0) / clearDarts.length) : null;
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Cleared", value: String(cleared.length) },
+            { label: "Clear rate", value: rows.length ? fmtPct((cleared.length / rows.length) * 100) : "—" },
+            { label: "Fastest clear", value: fastest ? `${fastest.v} ${fastest.v === 1 ? "dart" : "darts"}` : "—" },
+            { label: "Avg darts (clears)", value: avgDarts !== null ? `${fmt1(avgDarts)}` : "—" },
+            { label: "Stopped", value: String(rows.length - cleared.length) },
+          ];
+        },
+        metricsClass: "stats-metrics--3",
+        chart: { valueOf: checkoutDartsOf, opts: { format: (v) => `${Math.round(v)} ${Math.round(v) === 1 ? "dart" : "darts"}`, axisFormat: (v) => String(Math.round(v)), title: "Checkout darts used", dotClassOf: (r) => (r.result === "Cleared" ? "" : "trend__dot--miss") }, hint: "Darts used per attempt; amber points stopped short." },
+        columns: ["When", "Target", "Result", "Darts"],
+        row(r) { const v = checkoutDartsOf(r); return [statsWhen(r), r.label || "—", r.result || "—", v !== null ? String(v) : (r.stat || "—")]; },
+        emptyTitle: "No Checkout sessions yet",
+        emptyBody: "Finish a checkout practice session to see your clear rate, trend, and history.",
+      },
+      {
+        id: "x01", label: "301", desc: "301 practice drill", rows: x01Rows(),
+        metrics(rows) {
+          const totals = rows.reduce((acc, r) => {
+            const d = r.x01 || {};
+            return {
+              visits: acc.visits + (Number(d.visits) || 0),
+              busts: acc.busts + (Number(d.busts) || 0),
+              zeros: acc.zeros + (Number(d.zero_visits) || 0),
+            };
+          }, { visits: 0, busts: 0, zeros: 0 });
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Best 3-dart avg", value: fmt1(statBest(rows, x01Avg3Of)) },
+            { label: "Avg 3-dart avg", value: fmt1(statMean(rows, x01Avg3Of)) },
+            { label: "Avg 1-dart avg", value: fmt1(statMean(rows, x01Avg1Of)) },
+            { label: "Visits", value: String(totals.visits) },
+            { label: "Busts", value: String(totals.busts) },
+            { label: "0-score visits", value: String(totals.zeros) },
+            { label: "Cleared", value: String(rows.filter((r) => r.x01 && r.x01.cleared).length) },
+          ];
+        },
+        chart: { valueOf: x01Avg3Of, opts: { format: (v) => v.toFixed(1), title: "301 drill 3-dart average" }, hint: "3-dart average by completion date, oldest to newest." },
+        columns: ["When", "Result", "3-dart avg", "Darts", "Busts"],
+        row(r) {
+          const d = r.x01 || {};
+          return [statsWhen(r), r.result || "—", Number.isFinite(d.avg3) ? d.avg3.toFixed(1) : "—", d.darts != null ? String(d.darts) : "—", d.busts != null ? String(d.busts) : "—"];
+        },
+        emptyTitle: "No 301 sessions yet",
+        emptyBody: "Finish a 301 drill to see your averages, busts, and session history.",
+      },
+      {
+        id: "cricket", label: "Cricket", desc: "Cricket practice drill", rows: practice.filter((r) => typeOf(r) === "Practice · Cricket"),
+        metrics(rows) {
+          const mprs = statValues(rows, cricketMprOf).map((x) => x.v);
+          const totals = rows.reduce((acc, r) => {
+            const c = r.cricket || {};
+            return { darts: acc.darts + (Number(c.darts) || 0), visits: acc.visits + (Number(c.visits) || 0), marks: acc.marks + (Number(c.marks) || 0) };
+          }, { darts: 0, visits: 0, marks: 0 });
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Best MPR", value: fmt2(statBest(rows, cricketMprOf)) },
+            { label: "Avg MPR", value: fmt2(statMean(rows, cricketMprOf)) },
+            { label: "Total marks", value: String(totals.marks) },
+            { label: "Total darts", value: String(totals.darts) },
+            { label: "Total visits", value: String(totals.visits) },
+          ];
+        },
+        metricsClass: "stats-metrics--3",
+        chart: { valueOf: cricketMprOf, opts: { format: (v) => v.toFixed(2), title: "Cricket drill marks per round" }, hint: "Marks per round by completion date, oldest to newest." },
+        columns: ["When", "Result", "MPR", "Darts", "Visits"],
+        row(r) {
+          const c = r.cricket || {};
+          const mpr = cricketMprOf(r);
+          return [statsWhen(r), r.result || "—", mpr !== null ? mpr.toFixed(2) : "—", c.darts != null ? String(c.darts) : "—", c.visits != null ? String(c.visits) : "—"];
+        },
+        emptyTitle: "No Cricket drill sessions yet",
+        emptyBody: "Finish a Cricket drill to see your marks-per-round trend and history.",
+      },
+      {
+        id: "atw", label: "Around the World", desc: "Around the World practice drill", rows: atwDrills,
+        metrics(rows) {
+          const totals = rows.reduce((acc, r) => {
+            const a = r.atw || {};
+            return {
+              visits: acc.visits + (Number(a.visits) || 0),
+              darts: acc.darts + (Number(a.darts) || 0),
+              hits: acc.hits + (Number(a.hits) || 0),
+              bull: acc.bull + (Number(a.bull_rounds) || 0),
+            };
+          }, { visits: 0, darts: 0, hits: 0, bull: 0 });
+          const hitRate = (r) => (r.atw && r.atw.darts ? (r.atw.hits / r.atw.darts) * 100 : null);
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Accuracy", value: totals.darts ? fmtPct((totals.hits / totals.darts) * 100) : "—" },
+            { label: "Visits", value: String(totals.visits) },
+            { label: "Rounds at bull", value: String(totals.bull) },
+            { label: "Best hit rate", value: fmtPct(statBest(rows, hitRate)) },
+            { label: "Avg hit rate", value: fmtPct(statMean(rows, hitRate)) },
+          ];
+        },
+        metricsClass: "stats-metrics--3",
+        chart: { valueOf: (r) => (r.atw && r.atw.darts ? (r.atw.hits / r.atw.darts) * 100 : null), opts: { format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "ATW drill hit rate" }, hint: "Hit rate by completion date, oldest to newest." },
+        columns: ["When", "Mode", "Result", "Darts", "Visits", "Hit rate"],
+        row(r) {
+          const a = r.atw || {};
+          const rate = a.darts ? fmtPct((a.hits / a.darts) * 100) : "—";
+          return [statsWhen(r), r.label || "—", r.result || "—", a.darts != null ? String(a.darts) : "—", a.visits != null ? String(a.visits) : "—", rate];
+        },
+        emptyTitle: "No ATW drill sessions yet",
+        emptyBody: "Finish an Around the World drill to see your accuracy trend and history.",
+      },
+      {
+        id: "bobs27", label: "Bob's 27", desc: "Bob's 27 doubles drill", rows: bobsRows(),
+        metrics(rows) {
+          const best = statBest(rows, bobsScoreOf);
+          return [
+            { label: "Sessions", value: String(rows.length) },
+            { label: "Best score", value: best === null ? "—" : String(Math.round(best)) },
+            { label: "Avg accuracy", value: fmtPct(statMean(rows, bobsAccOf)) },
+            { label: "Avg hits / game", value: fmt1(statMean(rows, bobsHitsOf)) },
+          ];
+        },
+        chart: { valueOf: bobsScoreOf, opts: { format: (v) => `${Math.round(v)} pts`, axisFormat: (v) => String(Math.round(v)), title: "Bob's 27 final score" }, hint: "Final score by completion date, oldest to newest." },
+        columns: ["When", "Mode", "Result", "Score", "Accuracy"],
+        row(r) {
+          const b = r.bob || {};
+          const acc = b.darts ? fmtPct((b.hits / b.darts) * 100) : "—";
+          return [statsWhen(r), r.label || "—", r.result || "—", b.score != null ? String(b.score) : "—", acc];
+        },
+        extra(rows) { return bobsDoublesHtml(rows); },
+        emptyTitle: "No Bob's 27 sessions yet",
+        emptyBody: "Finish a Bob's 27 run to see your score trend, doubles breakdown, and history.",
+      },
+    ];
+  }
+
+  function bobsDoublesHtml(rows) {
+    const tally = bobsDoubleTally(rows);
+    const entries = Object.entries(tally);
+    if (!entries.length) return "";
+    const mostHit = entries
+      .filter(([, v]) => v.hits > 0)
+      .sort((a, b) => b[1].hits - a[1].hits || (b[1].hits / b[1].darts) - (a[1].hits / a[1].darts) || a[0] - b[0])
+      .slice(0, 5);
+    const mostMissed = entries
+      .filter(([, v]) => v.darts - v.hits > 0)
+      .sort((a, b) => (b[1].darts - b[1].hits) - (a[1].darts - a[1].hits) || (a[1].hits / a[1].darts) - (b[1].hits / b[1].darts) || a[0] - b[0])
+      .slice(0, 5);
+    return `
+      <div class="stats-block">
+        <h4 class="stats-block__title">Doubles breakdown</h4>
+        <div class="bobsdoubles">
+          <div class="bobsdoubles__col">
+            <h4 class="bobsdoubles__title">Most hit doubles</h4>
+            <ul class="bobsdoubles__list">${bobsDoubleListHtml(mostHit, (v) => `${v.hits} / ${v.darts} (${Math.round((v.hits / v.darts) * 100)}%)`)}</ul>
+          </div>
+          <div class="bobsdoubles__col">
+            <h4 class="bobsdoubles__title">Most missed doubles</h4>
+            <ul class="bobsdoubles__list">${bobsDoubleListHtml(mostMissed, (v) => `${v.darts - v.hits} misses / ${v.darts}`)}</ul>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderStatsSection(tab) {
+    const modes = statsModes(tab);
+    const nav = $(`#stats-${tab}-nav`);
+    const detail = $(`#stats-${tab}-detail`);
+    if (!nav || !detail) return;
+
+    // keep selected mode valid
+    if (!modes.find((m) => m.id === statsState.mode[tab])) {
+      statsState.mode[tab] = modes[0] ? modes[0].id : null;
+    }
+    const selected = modes.find((m) => m.id === statsState.mode[tab]) || modes[0];
+
+    nav.innerHTML = modes.map((m) => `
+      <button type="button" class="stats-navbtn${m.id === selected.id ? " is-active" : ""}" data-stats-mode="${esc(m.id)}" data-stats-tab="${tab}" aria-pressed="${m.id === selected.id ? "true" : "false"}">
+        <span class="stats-navbtn__label">${esc(m.label)}</span>
+        <span class="stats-navbtn__count">${m.rows.length}</span>
+      </button>`).join("");
+
+    if (!selected) {
+      detail.innerHTML = `<div class="panel"><div class="stats-detail__empty">No stats available.</div></div>`;
+      return;
+    }
+    detail.innerHTML = renderStatsDetail(selected);
+  }
+
+  function renderStatsDetail(mode) {
+    const rows = mode.rows;
+    const metrics = mode.metrics(rows);
+    const metricsClass = mode.metricsClass ? ` ${mode.metricsClass}` : "";
+    const metricsHtml = `
+      <dl class="stats-metrics${metricsClass}">
+        ${metrics.map((m) => `<div><dt>${esc(m.label)}</dt><dd>${esc(m.value)}</dd></div>`).join("")}
+      </dl>`;
+
+    let chartHtml = "";
+    if (mode.chart) {
+      const chart = trendChartHtml(rows, mode.chart.valueOf, { ...mode.chart.opts, title: mode.chart.opts.title || mode.label });
+      chartHtml = `
+        <div class="stats-block">
+          <h4 class="stats-block__title">Performance over time</h4>
+          ${chart.count ? chart.html : `<div class="stats-detail__empty">No trend yet. Finish a session to start this graph.</div>`}
+          ${chart.count && mode.chart.hint ? `<p class="trend__hint">${esc(mode.chart.hint)}</p>` : ""}
+        </div>`;
+    }
+
+    const extraHtml = typeof mode.extra === "function" ? mode.extra(rows) : "";
+
+    const tableRows = rows.map((r) => {
+      const cells = mode.row(r);
+      return `<tr>${mode.columns.map((col, i) => `<td data-label="${esc(col)}"${i === mode.columns.length - 1 ? ' class="ta-right"' : ""}>${esc(String(cells[i] ?? "—"))}</td>`).join("")}</tr>`;
+    }).join("");
+
+    const tableHtml = rows.length ? `
+      <div class="stats-block stats-history">
+        <h4 class="stats-block__title">History</h4>
+        <div class="tablewrap">
+          <table class="rtable">
+            <caption class="sr-only">${esc(mode.label)} history</caption>
+            <thead><tr>${mode.columns.map((col, i) => `<th scope="col"${i === mode.columns.length - 1 ? ' class="ta-right"' : ""}>${esc(col)}</th>`).join("")}</tr></thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>
+      </div>` : "";
+
+    return `
+      <div class="panel stats-detail__card">
+        <div class="stats-detail__head">
+          <div>
+            <h3 class="stats-detail__title">${esc(mode.label)}</h3>
+            <p class="stats-detail__sub">${esc(mode.desc || "")}</p>
+          </div>
+        </div>
+        ${!rows.length ? `<div class="stats-detail__empty"><strong style="display:block;color:var(--text-strong);margin-bottom:4px;">${esc(mode.emptyTitle || "No data yet")}</strong>${esc(mode.emptyBody || "")}</div>` : ""}
+        ${rows.length ? metricsHtml : ""}
+        ${rows.length ? chartHtml : ""}
+        ${extraHtml}
+        ${tableHtml}
+      </div>`;
+  }
+
+  function syncStatsTabs() {
+    $$("#stats .stats-tabs [data-stats-tab]").forEach((btn) => {
+      const on = btn.dataset.statsTab === statsState.tab;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+    });
+    $$("#stats [data-stats-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.statsPanel !== statsState.tab;
+    });
+  }
+
+  function setStatsTab(tab) {
+    if (tab !== "match" && tab !== "practice") return;
+    statsState.tab = tab;
+    syncStatsTabs();
+  }
   /* ---------- sheet ---------- */
   let sheetHideTimer = 0;
   function openSheet(title, bodyHtml) {
@@ -3730,6 +3958,25 @@
     if (pfEdit) pfEdit.addEventListener("click", openRenameProfile);
     const rosterAdd = $("#roster-add");
     if (rosterAdd) rosterAdd.addEventListener("click", () => openNewPlayer(null));
+
+    /* stats page: tabs + side nav */
+    const statsRoot = $("#stats");
+    if (statsRoot) {
+      statsRoot.addEventListener("click", (e) => {
+        const modeBtn = e.target.closest("[data-stats-mode]");
+        if (modeBtn) {
+          const t = modeBtn.dataset.statsTab;
+          const m = modeBtn.dataset.statsMode;
+          if (t && m && Object.prototype.hasOwnProperty.call(statsState.mode, t)) {
+            statsState.mode[t] = m;
+            renderStatsSection(t);
+          }
+          return;
+        }
+        const tab = e.target.closest("[data-stats-tab]");
+        if (tab) { setStatsTab(tab.dataset.statsTab); }
+      });
+    }
 
     /* mode toggle */
     bindSegGroup($("[data-mode]").parentElement, "data-mode", (val) => {

@@ -560,212 +560,30 @@
     </div>
   </section>
 
-  <div class="stats-grid">
+  <div class="stats-shell">
+    <div class="seg stats-tabs" role="tablist" aria-label="Stats section">
+      <button type="button" class="seg__btn is-active" role="tab" id="stats-tab-match" aria-selected="true" aria-controls="stats-panel-match" data-stats-tab="match">Match stats</button>
+      <button type="button" class="seg__btn" role="tab" id="stats-tab-practice" aria-selected="false" aria-controls="stats-panel-practice" data-stats-tab="practice">Practice stats</button>
+    </div>
 
-    <h2 class="stats-group" id="stats-match-group">Match play</h2>
+    <div class="stats-layout" id="stats-panel-match" role="tabpanel" aria-labelledby="stats-tab-match" data-stats-panel="match">
+      <nav class="stats-sidenav" aria-label="Match modes" id="stats-match-nav"></nav>
+      <div class="stats-detail" id="stats-match-detail"></div>
+    </div>
 
-    <!-- ============ 01 ============ -->
-    <section class="panel stats-card" aria-labelledby="st-01-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-01-title">01 · 3-dart average</h3>
-      </div>
-      <div class="empty" id="st-01-empty" hidden>
-        <span class="empty__title">No 01 matches yet</span>
-        <span class="empty__body">Finish an 01 match to start your average history.</span>
-      </div>
-      <div class="stats-card__body" id="st-01-body" hidden>
-        <dl class="gamefacts">
-          <div><dt>Best</dt><dd id="st-01-best">—</dd></div>
-          <div><dt>Average</dt><dd id="st-01-avg">—</dd></div>
-        </dl>
-        <div class="trend" id="st-01-chart"></div>
-        <p class="trend__hint" id="st-01-hint" hidden>Plotted by completion date, oldest to newest.</p>
-      </div>
-    </section>
-
-    <!-- ============ CRICKET ============ -->
-    <section class="panel stats-card" aria-labelledby="st-cricket-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-cricket-title">Cricket · marks per round</h3>
-      </div>
-      <div class="empty" id="st-cricket-empty" hidden>
-        <span class="empty__title">No Cricket matches yet</span>
-        <span class="empty__body">Finish a Cricket match to see your marks per round.</span>
-      </div>
-      <div class="stats-card__body" id="st-cricket-body" hidden>
-        <dl class="gamefacts">
-          <div><dt>Best</dt><dd id="st-cricket-best">—</dd></div>
-          <div><dt>Average</dt><dd id="st-cricket-avg">—</dd></div>
-        </dl>
-        <div class="trend" id="st-cricket-chart"></div>
-        <p class="trend__hint" id="st-cricket-hint" hidden>MPR by completion date, oldest to newest — matches and practice drills.</p>
-      </div>
-    </section>
-
-    <!-- ============ AROUND THE WORLD ============ -->
-    <section class="panel stats-card" aria-labelledby="st-atw-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-atw-title">Around the World</h3>
-      </div>
-      <div class="stats-card__body" id="st-atw-totals" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Visits</dt><dd id="st-atw-visits">—</dd></div>
-          <div><dt>Accuracy</dt><dd id="st-atw-acc">—</dd></div>
-          <div><dt>Rounds at bull</dt><dd id="st-atw-bull">—</dd></div>
-        </dl>
-        <p class="trend__hint">Running totals across your ATW matches and drills.</p>
-      </div>
-      <div class="empty" id="st-atw-empty" hidden>
-        <span class="empty__title">No Around the World matches yet</span>
-        <span class="empty__body">Finish a race or clear a drill to start your ATW totals.</span>
-      </div>
-      <div class="stats-card__body" id="st-atw-body" hidden>
-        <dl class="gamefacts">
-          <div><dt>Best</dt><dd id="st-atw-best">—</dd></div>
-          <div><dt>Average</dt><dd id="st-atw-avg">—</dd></div>
-        </dl>
-        <div class="trend" id="st-atw-chart"></div>
-        <p class="trend__hint" id="st-atw-hint" hidden>Hit rate by completion date, oldest to newest.</p>
-      </div>
-    </section>
-
-    <h2 class="stats-group" id="stats-practice-group">Practice</h2>
-
-    <!-- ============ TARGET ============ -->
-    <section class="panel stats-card" aria-labelledby="st-target-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-target-title">Target · hit rate</h3>
-      </div>
-      <div class="empty" id="st-target-empty" hidden>
-        <span class="empty__title">No Target sessions</span>
-        <span class="empty__body">Your hit rates show up here after each target practice finish.</span>
-      </div>
-      <div class="stats-card__body" id="st-target-body" hidden>
-        <dl class="gamefacts">
-          <div><dt>Best</dt><dd id="st-target-best">—</dd></div>
-          <div><dt>Average</dt><dd id="st-target-avg">—</dd></div>
-        </dl>
-        <div class="trend" id="st-target-chart"></div>
-        <p class="trend__hint" id="st-target-hint" hidden>Session hit rate by completion date, oldest to newest.</p>
-      </div>
-    </section>
-
-    <!-- ============ CHECKOUT ============ -->
-    <section class="panel stats-card" aria-labelledby="st-checkout-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-checkout-title">Checkout · clears</h3>
-      </div>
-      <div class="empty" id="st-checkout-empty" hidden>
-        <span class="empty__title">No Checkout sessions</span>
-        <span class="empty__body">Cleared vs stopped counts appear here once you finish checkout practice.</span>
-      </div>
-      <div class="stats-card__body" id="st-checkout-body" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Cleared</dt><dd id="st-co-cleared">—</dd></div>
-          <div><dt>Stopped</dt><dd id="st-co-stopped">—</dd></div>
-          <div><dt>Clear rate</dt><dd id="st-co-rate">—</dd></div>
-        </dl>
-        <dl class="summary" id="st-checkout">
-          <div class="summary__row"><dt>Fastest clear</dt><dd id="st-co-fastest">—</dd></div>
-          <div class="summary__row"><dt>Avg darts on clears</dt><dd id="st-co-avg">—</dd></div>
-        </dl>
-        <div class="trend" id="st-checkout-chart"></div>
-        <p class="trend__hint" id="st-checkout-hint" hidden>Darts used per attempt; amber points stopped short.</p>
-      </div>
-    </section>
-
-    <!-- ============ 301 DRILL ============ -->
-    <section class="panel stats-card" aria-labelledby="st-x01-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-x01-title">301 · averages</h3>
-      </div>
-      <div class="empty" id="st-x01-empty" hidden>
-        <span class="empty__title">No 301 sessions</span>
-        <span class="empty__body">Finish a 301 drill and your averages, bust count, and scoreless visits land here.</span>
-      </div>
-      <div class="stats-card__body" id="st-x01-body" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Best 3-dart avg</dt><dd id="st-x01-best">—</dd></div>
-          <div><dt>Avg 3-dart avg</dt><dd id="st-x01-avg">—</dd></div>
-          <div><dt>Avg 1-dart avg</dt><dd id="st-x01-avg1">—</dd></div>
-        </dl>
-        <dl class="summary">
-          <div class="summary__row"><dt>Sessions</dt><dd id="st-x01-sessions">—</dd></div>
-          <div class="summary__row"><dt>Visits</dt><dd id="st-x01-visits">—</dd></div>
-          <div class="summary__row"><dt>Busts</dt><dd id="st-x01-busts">—</dd></div>
-          <div class="summary__row"><dt>0-score visits</dt><dd id="st-x01-zeros">—</dd></div>
-        </dl>
-        <div class="trend" id="st-x01-chart"></div>
-        <p class="trend__hint" id="st-x01-hint" hidden>3-dart average by completion date, oldest to newest.</p>
-      </div>
-    </section>
-
-    <!-- ============ BOB'S 27 ============ -->
-    <section class="panel stats-card" aria-labelledby="st-bobs-title">
-      <div class="panel__head">
-        <h3 class="panel__title" id="st-bobs-title">Bob's 27 · score &amp; doubles</h3>
-      </div>
-      <div class="empty" id="st-bobs-empty" hidden>
-        <span class="empty__title">No Bob's 27 sessions</span>
-        <span class="empty__body">Finish a Bob's 27 run and your score, accuracy, and the doubles you hit or miss most land here.</span>
-      </div>
-      <div class="stats-card__body" id="st-bobs-body" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Best score</dt><dd id="st-bobs-best">—</dd></div>
-          <div><dt>Avg accuracy</dt><dd id="st-bobs-acc">—</dd></div>
-          <div><dt>Avg hits / game</dt><dd id="st-bobs-hits">—</dd></div>
-        </dl>
-        <div class="trend" id="st-bobs-chart"></div>
-        <p class="trend__hint" id="st-bobs-hint" hidden>Final score by completion date, oldest to newest.</p>
-        <div class="bobsdoubles">
-          <div class="bobsdoubles__col">
-            <h4 class="bobsdoubles__title">Most hit doubles</h4>
-            <ul class="bobsdoubles__list" id="st-bobs-hit"></ul>
-          </div>
-          <div class="bobsdoubles__col">
-            <h4 class="bobsdoubles__title">Most missed doubles</h4>
-            <ul class="bobsdoubles__list" id="st-bobs-miss"></ul>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ ALL RESULTS ============ -->
-    <section class="panel stats-span" aria-labelledby="st-results-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="st-results-title">All results</h2>
-      </div>
-      <div class="empty" id="st-results-empty" hidden>
-        <span class="empty__title">Nothing logged yet</span>
-        <span class="empty__body">Finish a match or a practice session and it lands in this list.</span>
-      </div>
-      <div class="tablewrap" id="st-results-wrap">
-        <table class="rtable">
-          <caption class="sr-only">All of your saved match and practice results</caption>
-          <thead>
-            <tr>
-              <th scope="col">When</th>
-              <th scope="col">Type</th>
-              <th scope="col">Matchup</th>
-              <th scope="col">Result</th>
-              <th scope="col" class="ta-right">Key stat</th>
-            </tr>
-          </thead>
-          <tbody id="st-results-body"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ============ YOUR PLAYERS ============ -->
-    <section class="panel stats-span" aria-labelledby="roster-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="roster-title">Your players</h2>
-        <button type="button" class="chip chip--add" id="roster-add">+ Add player</button>
-      </div>
-      <div class="roster" id="roster"></div>
-    </section>
-
+    <div class="stats-layout" id="stats-panel-practice" role="tabpanel" aria-labelledby="stats-tab-practice" data-stats-panel="practice" hidden>
+      <nav class="stats-sidenav" aria-label="Practice drills" id="stats-practice-nav"></nav>
+      <div class="stats-detail" id="stats-practice-detail"></div>
+    </div>
   </div>
+
+  <section class="panel" aria-labelledby="roster-title">
+    <div class="panel__head">
+      <h2 class="panel__title" id="roster-title">Your players</h2>
+      <button type="button" class="chip chip--add" id="roster-add">+ Add player</button>
+    </div>
+    <div class="roster" id="roster"></div>
+  </section>
 </section>
 
 <!-- ============ FOOTER — deployed version ============ -->
