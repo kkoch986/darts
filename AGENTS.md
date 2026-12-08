@@ -1,0 +1,44 @@
+# Darts App — Agent Instructions
+
+This repo is the darts scoring/practice app (Go backend + static frontend). Keep this file up to date when you change architecture, workflows, commands, or important conventions.
+
+## What this app is
+- Darts game tracker/practice tool: X01, Cricket, Around-the-World (ATW), Bob's 27 doubles drill, practice drills, matches/tournaments, player profiles/stats.
+- Backend is the source of truth for game logic/scoring/stats; frontend renders state from the API.
+
+## Repo layout
+- `backend/` — Go API/server (Chi router, SQLite via `modernc.org/sqlite`).
+  - `main.go` — server entrypoint; serves API on `:8080` (see `DARTS_DB_PATH`, default/local DB handling in code).
+  - `api/routes.go` — HTTP routes.
+  - `handlers/` — HTTP handlers (games, matches, practice/ATW, profiles, stats, tournaments, opponents).
+  - `engine/` — core game logic (x01, cricket, atw, match/tournament, stats/advice). Has tests.
+  - `db/` — schema/models/queries (`schema.sql`).
+- `frontend/` — UI.
+  - `static/` — **deployed UI** (vanilla JS/CSS/HTML, PWA assets). `frontend/Dockerfile` copies `static/` into nginx and proxies `/api` to backend. **Edit this for production UI changes.**
+  - `src/` — React/Vite/TS app (exists, but not what the current `frontend/Dockerfile` serves). Only change if explicitly asked or if deployment is switched.
+  - `nginx.conf` — nginx template (backend host substituted via `DARTS_BACKEND_HOST`).
+- `docker-compose.yml` — local stack (backend `:8080`, frontend `:8081`).
+- `k8s/` — app k8s manifests for this repo; cluster ops/config may also be managed in the separate `k8s` config repo.
+- `build-push-darts.sh` — build/push helper script.
+
+## Local dev / verification
+- Backend (preferred checks before/after backend changes):
+  - `cd backend && go test ./...`
+  - `cd backend && go vet ./...`
+  - `cd backend && go build ./...`
+- Run locally with Docker Compose:
+  - `docker compose up --build -d` (frontend http://localhost:8081, backend http://localhost:8080)
+- SQLite DB file (`backend/darts.db*`) may exist locally; do not commit DB changes/artifacts.
+
+## Conventions / gotchas
+- Keep game rules/scoring in `backend/engine` (tested) rather than duplicating logic in the frontend.
+- When changing API payloads/shape, update backend handler + frontend static app (`frontend/static/app.js`) together.
+- ATW drill state includes visit/accuracy stats; practice handlers and static UI both participate. Check `backend/handlers/practice.go`, `backend/engine/atw.go`, and `frontend/static/app.js` for ATW changes.
+- Bob's 27 drill: solo run in `backend/engine/bobs27.go` + `backend/handlers/practice_bobs27.go` (`/practice/bobs27`), self-reported hit/miss darts, hard/reverse/even options. Its recent-results rows carry a structured `bob` field (score, hits, darts, per-double tallies) that the stats page reads for the "Bob's 27" card — keep that shape stable.
+- Prefer small, focused changes; preserve existing API/style patterns.
+- If you add/change endpoints, game modes, or deployment behavior, update this `AGENTS.md` and relevant README/docs.
+
+## Agent workflow notes
+- Work in the current repo/workdir. Summarize what changed and how to verify.
+- Run relevant tests (`go test ./...` in `backend/`) for backend changes when feasible.
+- Do not commit secrets or local DB/runtime artifacts.
