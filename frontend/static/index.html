@@ -565,11 +565,19 @@
     <!-- ============ AROUND THE WORLD ============ -->
     <section class="panel stats-card" aria-labelledby="st-atw-title">
       <div class="panel__head">
-        <h3 class="panel__title" id="st-atw-title">Around the World · hit rate</h3>
+        <h3 class="panel__title" id="st-atw-title">Around the World</h3>
+      </div>
+      <div class="stats-card__body" id="st-atw-totals" hidden>
+        <dl class="gamefacts gamefacts--3">
+          <div><dt>Visits</dt><dd id="st-atw-visits">—</dd></div>
+          <div><dt>Accuracy</dt><dd id="st-atw-acc">—</dd></div>
+          <div><dt>Rounds at bull</dt><dd id="st-atw-bull">—</dd></div>
+        </dl>
+        <p class="trend__hint">Running totals across your ATW matches and drills.</p>
       </div>
       <div class="empty" id="st-atw-empty" hidden>
         <span class="empty__title">No Around the World matches yet</span>
-        <span class="empty__body">Finish a race to see your hit rate by match.</span>
+        <span class="empty__body">Finish a race or clear a drill to start your ATW totals.</span>
       </div>
       <div class="stats-card__body" id="st-atw-body" hidden>
         <dl class="gamefacts">

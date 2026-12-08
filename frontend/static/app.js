@@ -1391,14 +1391,34 @@
     }) > 0;
     toggleCard("#st-cricket-empty", "#st-cricket-body", hasCricket);
 
-    /* Around the World — hit rate over time */
+    /* Around the World — running totals across every ATW session, then the
+       per-match hit rate. Only sessions logged with a structured tally feed
+       the totals; rows from older builds are skipped. */
+    const tallied = recent.filter((r) => r.atw);
+    const totals = tallied.reduce((acc, r) => ({
+      visits: acc.visits + Number(r.atw.visits || 0),
+      darts: acc.darts + Number(r.atw.darts || 0),
+      hits: acc.hits + Number(r.atw.hits || 0),
+      bull: acc.bull + Number(r.atw.bull_rounds || 0),
+    }), { visits: 0, darts: 0, hits: 0, bull: 0 });
+    const totalsEl = $("#st-atw-totals");
+    if (totalsEl) totalsEl.hidden = tallied.length === 0;
+    setText("#st-atw-visits", String(totals.visits));
+    setText("#st-atw-acc", totals.darts ? fmtPct((totals.hits / totals.darts) * 100) : "—");
+    setText("#st-atw-bull", String(totals.bull));
+
     const atw = matches.filter((r) => typeOf(r) === "Around the world");
     setText("#st-atw-best", fmtPct(statBest(atw, atwRateOf)));
     setText("#st-atw-avg", fmtPct(statMean(atw, atwRateOf)));
     const hasAtw = fillTrend("#st-atw-chart", "#st-atw-hint", atw, atwRateOf, {
       format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Around the World hit rate",
     }) > 0;
-    toggleCard("#st-atw-empty", "#st-atw-body", hasAtw);
+    /* Drill-only players have totals but no match trend: keep the trend body
+       hidden and don't show the empty state above their totals. */
+    const atwEmpty = $("#st-atw-empty");
+    const atwBody = $("#st-atw-body");
+    if (atwEmpty) atwEmpty.hidden = hasAtw || tallied.length > 0;
+    if (atwBody) atwBody.hidden = !hasAtw;
 
     /* Target — session hit rate over time */
     const targets = practice.filter((r) => typeOf(r) === "Practice · Target");
@@ -2192,6 +2212,21 @@
       ? `${atwStepLabel(g.progress[i])} · ${g.atwMarks[i] || 0}/3`
       : atwStepLabel(g.progress[i]));
 
+  /* The bull-station rules live in the engine, so a finished match's visit
+     tally (visits, darts, hits, bull rounds) comes from the backend's match
+     stats. Credits the human seat when the match has one, else the winner. */
+  async function atwSeatTally(m, g, widx) {
+    try {
+      const s = await apiJSON(`/matches/${m.id}/stats`);
+      const per = (s && s.atw) || {};
+      const seat = g.players.findIndex((p) => !p.isBot);
+      const pid = (g.players[seat >= 0 ? seat : widx] || {}).id;
+      return (pid && per[pid]) || null;
+    } catch {
+      return null;
+    }
+  }
+
   const matchTitle = (g) =>
     g.game === "cricket"
       ? `Cricket · ${g.players[0].short} vs ${g.players[1].short}`
@@ -2789,12 +2824,20 @@
         stat: `${mprStr(g, widx)} MPR`,
       });
     } else if (g.game === "atw") {
-      recent.unshift({
+      const row = {
         when: "Just now", at: Date.now(), type: "Around the world",
         a: g.players[0].name, b: g.players[1].name,
         winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
         stat: `${atwHitPct(g, widx)}% hits`,
+      };
+      recent.unshift(row);
+      /* Profile totals sum the engine's per-match visit tally, so fetch it
+         and attach it to the row once it lands. */
+      atwSeatTally(m, g, widx).then((tally) => {
+        if (!tally) return;
+        row.atw = tally;
+        repo.recentResults.save(recent.slice(0, 40));
       });
     } else {
       recent.unshift({
@@ -2890,12 +2933,19 @@
         </dl>`;
     } else if (g.practice === "atw") {
       const visits = Number(g.visits) || 0;
+      const bullRounds = Number(g.bull_rounds) || 0;
       const rate = g.darts ? Math.round((g.hits / g.darts) * 100) : 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · ATW",
         label: `${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`,
         result: "Cleared",
         stat: `${g.darts} darts · ${visits} visits`,
+        atw: {
+          visits,
+          darts: Number(g.darts) || 0,
+          hits: Number(g.hits) || 0,
+          bull_rounds: bullRounds,
+        },
       });
       summaryHtml = `
         <dl class="summary">
@@ -2904,6 +2954,7 @@
           <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts}</dd></div>
           <div class="summary__row"><dt>Visits</dt><dd>${visits}</dd></div>
           <div class="summary__row"><dt>Hit rate</dt><dd>${rate}% · ${g.hits} hits</dd></div>
+          <div class="summary__row"><dt>Rounds at bull</dt><dd>${bullRounds}</dd></div>
         </dl>`;
     } else {
       recent.unshift({
