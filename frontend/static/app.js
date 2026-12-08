@@ -2637,7 +2637,7 @@
       `<button type="button" class="seg__btn ${playMult === v ? "is-active" : ""}" data-mult="${v}"
         aria-pressed="${playMult === v}" data-focus-key="m${v}">${label}</button>`;
     return `
-      <section class="pad" aria-label="Enter your dart">
+      <section class="pad" aria-label="Enter your dart" data-mult-mode="${playMult}">
         <div class="seg" role="group" aria-label="Dart value">
           ${multBtn(1, "Single")}${multBtn(2, "Double")}${multBtn(3, "Treble")}
         </div>
@@ -4478,14 +4478,36 @@
           b.classList.toggle("is-active", on);
           b.setAttribute("aria-pressed", String(on));
         });
+        const pad = $("#play-body .pad[data-mult-mode]");
+        if (pad) pad.setAttribute("data-mult-mode", String(playMult));
         return;
       }
       if (e.target.closest("[data-miss]")) {
+        if (playMult !== 1) {
+          playMult = 1;
+          $$("#play-body [data-mult]").forEach((b) => {
+            const on = Number(b.getAttribute("data-mult")) === 1;
+            b.classList.toggle("is-active", on);
+            b.setAttribute("aria-pressed", String(on));
+          });
+          const pad = $("#play-body .pad[data-mult-mode]");
+          if (pad) pad.setAttribute("data-mult-mode", "1");
+        }
         submit("0");
         return;
       }
       const fixed = e.target.closest("[data-fixed]");
       if (fixed) {
+        if (playMult !== 1) {
+          playMult = 1;
+          $$("#play-body [data-mult]").forEach((b) => {
+            const on = Number(b.getAttribute("data-mult")) === 1;
+            b.classList.toggle("is-active", on);
+            b.setAttribute("aria-pressed", String(on));
+          });
+          const pad = $("#play-body .pad[data-mult-mode]");
+          if (pad) pad.setAttribute("data-mult-mode", "1");
+        }
         submit(fixed.getAttribute("data-fixed") === "25" ? "25" : "50");
         return;
       }
@@ -4512,6 +4534,8 @@
             b.classList.toggle("is-active", on);
             b.setAttribute("aria-pressed", String(on));
           });
+          const pad = $("#play-body .pad[data-mult-mode]");
+          if (pad) pad.setAttribute("data-mult-mode", "1");
         }
         submit(mult === 1 ? String(n) : mult === 2 ? `D${n}` : `T${n}`);
       }

@@ -938,6 +938,25 @@ body.is-play .appfooter { display: none; }
 }
 .pad__btn:hover { background: var(--surface-3); border-color: var(--surface-3); }
 .pad__btn:active { transform: translateY(1px); }
+/* number pad reflects the active single/double/treble mode */
+.pad[data-mult-mode="1"] .pad__btn {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #d1fae5;
+  background: rgba(6, 95, 70, 0.18);
+}
+.pad[data-mult-mode="1"] .pad__btn:hover { background: rgba(6, 95, 70, 0.32); border-color: rgba(52, 211, 153, 0.55); }
+.pad[data-mult-mode="2"] .pad__btn {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+  background: rgba(120, 53, 15, 0.22);
+}
+.pad[data-mult-mode="2"] .pad__btn:hover { background: rgba(120, 53, 15, 0.38); border-color: rgba(251, 191, 36, 0.7); }
+.pad[data-mult-mode="3"] .pad__btn {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fee2e2;
+  background: rgba(127, 29, 29, 0.22);
+}
+.pad[data-mult-mode="3"] .pad__btn:hover { background: rgba(127, 29, 29, 0.38); border-color: rgba(248, 113, 113, 0.7); }
 .pad__extras {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2);
 }
