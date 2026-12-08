@@ -202,6 +202,7 @@
           <div class="seg seg--flow" role="group" aria-labelledby="lbl-ptype">
             <button type="button" class="seg__btn is-active" data-practice="target" aria-pressed="true">Target</button>
             <button type="button" class="seg__btn" data-practice="checkout" aria-pressed="false">Checkout</button>
+            <button type="button" class="seg__btn" data-practice="x01" aria-pressed="false">301</button>
             <button type="button" class="seg__btn" data-practice="atw" aria-pressed="false">ATW</button>
             <button type="button" class="seg__btn" data-practice="cricket" aria-pressed="false">Cricket</button>
             <button type="button" class="seg__btn" data-practice="bobs27" aria-pressed="false">Bob's 27</button>
@@ -252,6 +253,10 @@
             <button type="button" class="btn btn--ghost" id="random-checkout">Random</button>
           </div>
           <span class="field__hint">Clear the score in three darts or fewer. Finish on a double or double bull.</span>
+        </div>
+
+        <div class="field" data-pwhen="x01" hidden>
+          <span class="field__hint" style="display:block">Play a solo game from 301. Double out — finish on a double or double bull. Every visit is tracked, along with your 3-dart and 1-dart averages, busts, and scoreless visits.</span>
         </div>
 
         <div class="field" data-pwhen="atw" hidden>
@@ -363,6 +368,7 @@
       <div class="seg seg--mode seg--flow" role="group" aria-label="Practice mode">
         <button type="button" class="seg__btn is-active" data-hubmode="target" aria-pressed="true">Target</button>
         <button type="button" class="seg__btn" data-hubmode="checkout" aria-pressed="false">Checkout</button>
+        <button type="button" class="seg__btn" data-hubmode="x01" aria-pressed="false">301</button>
         <button type="button" class="seg__btn" data-hubmode="atw" aria-pressed="false">ATW</button>
         <button type="button" class="seg__btn" data-hubmode="cricket" aria-pressed="false">Cricket</button>
         <button type="button" class="seg__btn" data-hubmode="bobs27" aria-pressed="false">Bob's 27</button>
@@ -422,6 +428,14 @@
         <button type="button" class="btn btn--primary btn--block" id="hub-start-checkout">Start practice</button>
       </div>
 
+      <div class="pane" data-hubpane="x01" hidden>
+        <div class="field">
+          <span class="field__hint" style="display:block">Play a solo game from 301. Double out — finish on a double or double bull. Visits, 3-dart and 1-dart averages, busts, and scoreless visits are all tracked.</span>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--block" id="hub-start-x01">Start practice</button>
+      </div>
+
       <div class="pane" data-hubpane="atw" hidden>
         <div class="field">
           <span class="field__label" id="hub-lbl-patwmarks">Marks per number</span>
@@ -479,7 +493,7 @@
             <svg class="od-icon" style="--od-icon-size:2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
           </span>
           <span class="empty__title">Nothing logged yet</span>
-          <span class="empty__body">Finish a target, checkout, ATW, cricket, or Bob's 27 session and it lands here with your hit rate or dart count.</span>
+          <span class="empty__body">Finish a target, checkout, 301, ATW, cricket, or Bob's 27 session and it lands here with your hit rate, average, or dart count.</span>
         </div>
         <div class="tablewrap" id="hub-recent-wrap">
           <table class="rtable">
@@ -531,7 +545,7 @@
       <div class="od-stat">
         <span class="stat__value" id="st-practice">—</span>
         <span class="stat__label">Practice sessions</span>
-        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, ATW, Cricket, Bob's 27</span>
+        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, 301, ATW, Cricket, Bob's 27</span>
       </div>
       <div class="od-stat">
         <span class="stat__value" id="st-avg">—</span>
@@ -657,6 +671,32 @@
         </dl>
         <div class="trend" id="st-checkout-chart"></div>
         <p class="trend__hint" id="st-checkout-hint" hidden>Darts used per attempt; amber points stopped short.</p>
+      </div>
+    </section>
+
+    <!-- ============ 301 DRILL ============ -->
+    <section class="panel stats-card" aria-labelledby="st-x01-title">
+      <div class="panel__head">
+        <h3 class="panel__title" id="st-x01-title">301 · averages</h3>
+      </div>
+      <div class="empty" id="st-x01-empty" hidden>
+        <span class="empty__title">No 301 sessions</span>
+        <span class="empty__body">Finish a 301 drill and your averages, bust count, and scoreless visits land here.</span>
+      </div>
+      <div class="stats-card__body" id="st-x01-body" hidden>
+        <dl class="gamefacts gamefacts--3">
+          <div><dt>Best 3-dart avg</dt><dd id="st-x01-best">—</dd></div>
+          <div><dt>Avg 3-dart avg</dt><dd id="st-x01-avg">—</dd></div>
+          <div><dt>Avg 1-dart avg</dt><dd id="st-x01-avg1">—</dd></div>
+        </dl>
+        <dl class="summary">
+          <div class="summary__row"><dt>Sessions</dt><dd id="st-x01-sessions">—</dd></div>
+          <div class="summary__row"><dt>Visits</dt><dd id="st-x01-visits">—</dd></div>
+          <div class="summary__row"><dt>Busts</dt><dd id="st-x01-busts">—</dd></div>
+          <div class="summary__row"><dt>0-score visits</dt><dd id="st-x01-zeros">—</dd></div>
+        </dl>
+        <div class="trend" id="st-x01-chart"></div>
+        <p class="trend__hint" id="st-x01-hint" hidden>3-dart average by completion date, oldest to newest.</p>
       </div>
     </section>
 
