@@ -1551,19 +1551,9 @@
     const values = statValues(rows, fn).map((x) => x.v);
     return values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
   };
-  const setText = (sel, value) => {
-    const el = $(sel);
-    if (el) el.textContent = value;
-  };
   const fmt1 = (value) => (Number.isFinite(value) ? value.toFixed(1) : "—");
   const fmt2 = (value) => (Number.isFinite(value) ? value.toFixed(2) : "—");
   const fmtPct = (value) => (Number.isFinite(value) ? `${Math.round(value)}%` : "—");
-  const toggleCard = (emptySel, bodySel, hasData) => {
-    const empty = $(emptySel);
-    const body = $(bodySel);
-    if (empty) empty.hidden = hasData;
-    if (body) body.hidden = !hasData;
-  };
 
   const monthDay = (at) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const fullDate = (at) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -1643,16 +1633,6 @@
         ${xLabels}
       </svg>`,
     };
-  }
-
-  function fillTrend(chartSel, hintSel, rows, valueOf, opts = {}) {
-    const el = $(chartSel);
-    if (!el) return 0;
-    const chart = trendChartHtml(rows, valueOf, opts);
-    el.innerHTML = chart.html;
-    el.hidden = chart.count === 0;
-    if (hintSel) $(hintSel).hidden = chart.count === 0;
-    return chart.count;
   }
 
   function renderStats() {
@@ -1957,7 +1937,7 @@
           </div>
           <div class="bobsdoubles__col">
             <h4 class="bobsdoubles__title">Most missed doubles</h4>
-            <ul class="bobsdoubles__list">${bobsDoubleListHtml(mostMissed, (v) => `${v.darts - v.hits} misses / ${v.darts}`)}</ul>
+            <ul class="bobsdoubles__list">${bobsDoubleListHtml(mostMissed, (v) => { const n = v.darts - v.hits; return `${n} miss${n === 1 ? "" : "es"} / ${v.darts}`; })}</ul>
           </div>
         </div>
       </div>`;
