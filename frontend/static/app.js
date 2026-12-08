@@ -3327,6 +3327,24 @@
     if (want && view !== want) setView(want, { focus: true });
   }
 
+  /* ---------- footer version ---------- */
+  /* The frontend image bakes the deployed version into version.json
+     (frontend/Dockerfile, fed by build-push-darts.sh). Show it in the footer
+     so it's easy to see which build is running when a new deploy lands.
+     Stays "dev" when version.json is missing (plain static dev serving). */
+  async function loadAppVersion() {
+    const el = $("#app-version");
+    if (!el) return;
+    try {
+      const res = await fetch("version.json", { cache: "no-store" });
+      if (!res.ok) return;
+      const type = res.headers.get("content-type") || "";
+      if (!type.includes("application/json")) return; // SPA fallback served index.html
+      const data = await res.json();
+      if (data && typeof data.version === "string" && data.version) el.textContent = `v${data.version}`;
+    } catch { /* offline or not deployed — keep the default */ }
+  }
+
   /* ---------- wiring ---------- */
   async function init() {
     /* hydrate profiles and the active profile's data before any view renders */
@@ -3624,6 +3642,7 @@
     renderHome();
     booted = true;
     hydrateOpponents();
+    loadAppVersion();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
