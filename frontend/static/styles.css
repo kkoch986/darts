@@ -1250,7 +1250,7 @@ body.is-play .appfooter { display: none; }
   font-family: var(--font-display); font-weight: 600;
   font-size: var(--fs-xs); color: var(--muted); text-align: right;
 }
-.atwhm__cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.atwhm__cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 75%; }
 .atwhm__cell {
   aspect-ratio: 1; border-radius: 6px;
   background: transparent; border: 1px dashed var(--border);
