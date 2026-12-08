@@ -503,7 +503,13 @@
     const stamped = normalizeRecentTimestamps(recent);
     recent = stamped.rows;
     if (stamped.changed) targetRepo.recentResults.save(recent);
-    active.forEach((g) => { if (g.practice === "checkout") g.visits = g.visits || 0; });
+    active.forEach((g) => {
+      if (g.practice === "checkout") {
+        const p = (((g.state || {}).players) || [])[0] || {};
+        const recomputed = x01VisitCount(p.history || [], p.score === 0);
+        g.visits = Math.max(Number(g.visits) || 0, recomputed);
+      }
+    });
     state.slots.forEach((slot) => {
       if (slot.source === "known" && !playerById(slot.playerId)) {
         slot.playerId = players[0] ? players[0].id : null;
@@ -3391,17 +3397,14 @@
     }
   }
 
-  /* Busts and completed visits both advance the visit counter; the backend
-     has already closed the visit server-side by the time we hear back. */
+  /* Recompute checkout visit count from committed history after each throw so
+     busts and early checkouts (not just 3-dart visits) are counted. */
   async function checkoutThrow(entry, segment) {
-    const p = ((entry.state || {}).players || [])[0] || {};
-    const visitDone = (p.turn_darts || []).length === 2;
-    const resp = await drillThrow(entry, { segment }, { visitDone });
+    const resp = await drillThrow(entry, { segment });
     if (!resp) return;
-    if (resp.result === "bust" || (visitDone && resp.result === "continue")) {
-      entry.visits = (entry.visits || 0) + 1;
-      repo.activeGames.save(active);
-    }
+    const p = ((entry.state || {}).players || [])[0] || {};
+    entry.visits = x01VisitCount(p.history || [], p.score === 0);
+    repo.activeGames.save(active);
   }
 
   async function endPracticeTurn(entry) {
@@ -3431,6 +3434,18 @@
     }
   }
 
+  /* Count committed X01 visits from throw history. A visit ends on a bust,
+     on the third dart, or on a checkout (game over) mid-visit. */
+  function x01VisitCount(history, isOver) {
+    let visits = 0, inVisit = 0;
+    for (const rec of (history || [])) {
+      inVisit++;
+      if (rec.busted || Number(rec.dart_num) >= 3) { visits++; inVisit = 0; }
+    }
+    if (isOver && inVisit > 0) visits++;
+    return visits;
+  }
+
   async function undoPracticeThrow(entry) {
     try {
       const resp = await apiJSON(`/practice/${entry.practice}/${encodeURIComponent(entry.id)}/undo`, {
@@ -3440,9 +3455,9 @@
       if (!resp || !resp.state) throw new Error((resp && resp.error) || "Nothing to undo");
       entry.state = resp.state;
       if (entry.practice === "checkout") {
-        // keep visits count roughly in sync with committed history
+        // Recompute visits from committed history (busts/early checkouts are not 3 darts).
         const p = ((resp.state || {}).players || [])[0] || {};
-        entry.visits = Math.floor(((p.history || []).length) / 3);
+        entry.visits = x01VisitCount(p.history || [], p.score === 0);
       }
       playMsg = resp.state.message || "Last dart undone.";
       repo.activeGames.save(active);
