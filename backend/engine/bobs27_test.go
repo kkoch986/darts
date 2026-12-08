@@ -237,3 +237,36 @@ func TestBobs27ThrowLimits(t *testing.T) {
 		t.Fatalf("empty EndTurn moved progress to %d, want 1", g.Progress)
 	}
 }
+
+func TestBobs27UndoLastThrow(t *testing.T) {
+	g := NewBobs27Game(Bobs27Options{})
+	// D1 visit: hit, hit, miss => +4, score 31
+	if err := g.Throw(true); err != nil { t.Fatal(err) }
+	if err := g.Throw(true); err != nil { t.Fatal(err) }
+	if err := g.Throw(false); err != nil { t.Fatal(err) }
+	g.EndTurn()
+	if g.Score != 31 || g.Progress != 1 { t.Fatalf("after visit: score=%d progress=%d", g.Score, g.Progress) }
+
+	// Undo last dart (miss) across the committed visit.
+	if err := g.UndoLastThrow(); err != nil { t.Fatal(err) }
+	if g.Progress != 0 { t.Fatalf("progress=%d want 0", g.Progress) }
+	if g.Score != 31 { t.Fatalf("score=%d want 31", g.Score) }
+	if len(g.TurnDarts) != 2 { t.Fatalf("turn_darts=%v want 2 darts", g.TurnDarts) }
+
+	// Undo hit
+	if err := g.UndoLastThrow(); err != nil { t.Fatal(err) }
+	if g.Score != 29 { t.Fatalf("score=%d want 29", g.Score) }
+
+	// Replace with miss, miss, end turn => visit was [hit, miss, miss] = +2 total
+	if err := g.Throw(false); err != nil { t.Fatal(err) }
+	if err := g.Throw(false); err != nil { t.Fatal(err) }
+	g.EndTurn()
+	if g.Score != 29 { t.Fatalf("score=%d want 29", g.Score) }
+	if g.Progress != 1 { t.Fatalf("progress=%d want 1", g.Progress) }
+
+	// Undo last dart across boundary.
+	if err := g.UndoLastThrow(); err != nil { t.Fatal(err) }
+	if g.Score != 29 { t.Fatalf("score=%d want 29", g.Score) }
+	if g.Progress != 0 { t.Fatalf("progress=%d want 0", g.Progress) }
+	if len(g.TurnDarts) != 2 { t.Fatalf("turn_darts=%v want 2", g.TurnDarts) }
+}

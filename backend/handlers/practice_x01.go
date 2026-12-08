@@ -160,6 +160,93 @@ func x01DrillThrow(g *engine.X01GameState, seg engine.Segment) (string, error) {
 }
 
 // x01DrillMessage builds the play-note line for a throw result.
+func reopenX01LastVisit(g *engine.X01GameState) error {
+	p := g.CurrentTurnPlayer()
+	if len(p.TurnDarts) > 0 || len(p.History) == 0 {
+		return fmt.Errorf("nothing to undo")
+	}
+	lastRound := p.History[len(p.History)-1].Round
+	start := len(p.History)
+	for start > 0 && p.History[start-1].Round == lastRound {
+		start--
+		if p.History[start].DartNum == 1 {
+			break
+		}
+	}
+	visit := make([]engine.ThrowRecord, len(p.History)-start)
+	copy(visit, p.History[start:])
+	p.History = p.History[:start]
+
+	g.IsOver = false
+	g.Winner = nil
+	if g.Round > lastRound {
+		g.Round = lastRound
+	}
+
+	// Score at turn start = starting score minus scored history before this visit.
+	score := g.StartingScore
+	for _, d := range p.History {
+		score -= d.Score
+	}
+	p.ScoreAtTurnStart = score
+	p.Score = score
+	p.TurnDarts = visit
+	p.DartsUsed = len(visit)
+	p.Busted = false
+	p.TurnScore = 0
+
+	turnScore := 0
+	busted := false
+	for _, d := range visit {
+		if d.Busted {
+			busted = true
+			turnScore = 0
+		} else {
+			turnScore += d.Score
+		}
+	}
+	p.Busted = busted
+	if busted {
+		p.Score = p.ScoreAtTurnStart
+		p.TurnScore = 0
+	} else {
+		p.Score = p.ScoreAtTurnStart - turnScore
+		p.TurnScore = turnScore
+	}
+	return nil
+}
+
+func undoX01Practice(g *engine.X01GameState) error {
+	wasOver := g.IsOver
+	winner := g.Winner
+	if g.IsOver {
+		g.IsOver = false
+		g.Winner = nil
+	}
+	err := g.UndoLastThrow()
+	if err == nil {
+		refreshGameAdvice(g)
+		return nil
+	}
+	if err.Error() == "nothing to undo" {
+		// restore over state before reopen attempt if needed
+		g.IsOver = wasOver
+		g.Winner = winner
+		if err2 := reopenX01LastVisit(g); err2 != nil {
+			return err
+		}
+		if err3 := g.UndoLastThrow(); err3 != nil {
+			return err3
+		}
+		refreshGameAdvice(g)
+		return nil
+	}
+	// restore if we cleared over but couldn't undo
+	g.IsOver = wasOver
+	g.Winner = winner
+	return err
+}
+
 func x01DrillMessage(result string, throwErr error, st *X01DrillState) string {
 	switch result {
 	case "bust":
@@ -212,6 +299,40 @@ func StartX01Practice(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(X01DrillResponse{PracticeID: pid, State: x01DrillState(game)})
+}
+
+func X01PracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := x01DrillGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		game = &engine.X01GameState{}
+		if !loadPractice(id, practiceKindX01, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		refreshGameAdvice(game)
+		practiceMu.Lock()
+		x01DrillGames[id] = game
+		practiceMu.Unlock()
+	}
+
+	if err := undoX01Practice(game); err != nil {
+		st := x01DrillState(game)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(X01DrillResponse{PracticeID: id, State: st, Error: err.Error()})
+		return
+	}
+
+	st := x01DrillState(game)
+	st.Message = "Last dart undone."
+	savePractice(id, practiceKindX01, game)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(X01DrillResponse{PracticeID: id, State: st})
 }
 
 func X01PracticeThrow(w http.ResponseWriter, r *http.Request) {

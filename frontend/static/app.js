@@ -2490,6 +2490,8 @@
     g.turn = st.current_player || 0;
     const statsOf = (pid) => (st.stats || {})[pid] || {};
     const turnDarts = () => ((st.players || [])[g.turn] || {}).turn_darts || [];
+    const curPlayer = (st.players || [])[g.turn] || {};
+    g.busted = !!curPlayer.busted;
 
     if (m.type === "cricket") {
       g.points = (st.players || []).map((p) => p.score || 0);
@@ -2622,6 +2624,7 @@
           <button type="button" class="bigbtn bigbtn--hit" data-t="hit" data-focus-key="hit">${ICON.check}<span>Hit</span></button>
           <button type="button" class="bigbtn bigbtn--miss" data-t="miss" data-focus-key="miss">${ICON.cross}<span>Miss</span></button>
         </div>
+        ${(g.done > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
       </section>`;
   }
 
@@ -2682,6 +2685,7 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
+        ${g.current.length > 0 || g.darts > 0 ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       ${padSection()}`;
@@ -2801,6 +2805,7 @@
           <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
         </div>
         <div class="visit__darts">${chips}</div>
+        ${(visit.length > 0 || g.darts > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       ${atwInputHtml(marksMode, idx >= 20)}
@@ -2878,6 +2883,7 @@
           <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
         </div>
         <div class="visit__darts">${visitChips}</div>
+        ${(visit.length > 0 || g.darts > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>`;
   }
@@ -2952,6 +2958,7 @@
           <button type="button" class="bigbtn bigbtn--hit" data-t="hit" data-focus-key="hit">${ICON.check}<span>Hit</span></button>
           <button type="button" class="bigbtn bigbtn--miss" data-t="miss" data-focus-key="miss">${ICON.cross}<span>Miss</span></button>
         </div>`}
+        ${(visit.length > 0 || (g.darts || 0) > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
       </section>`;
   }
 
@@ -3009,6 +3016,7 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
+        ${(g.visit || []).length > 0 || (g.darts || 0) > 0 ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       <div class="x01-play">
@@ -3151,6 +3159,14 @@
         : `<span class="dchip is-empty" aria-hidden="true">–</span>`;
     }).join("");
     const srVisit = g.current.length ? g.current.map((d) => d.label).join(", ") : "no darts yet";
+    const humanTurn = !aiPlay && g.status !== "completed" && g.players[g.turn] && !g.players[g.turn].isBot;
+    const canUndo = humanTurn && g.current.length > 0;
+    const needsEndTurn = humanTurn && (full || g.busted);
+    const actions = (canUndo || needsEndTurn)
+      ? `<div class="visit__actions" style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap">
+          ${canUndo ? `<button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button>` : ""}
+          ${needsEndTurn ? `<button type="button" class="pad__extra" data-end-turn="1" data-focus-key="endturn">End turn</button>` : ""}
+        </div>` : "";
     return `
       <section class="visit" aria-labelledby="visit-h">
         <div class="visit__head">
@@ -3158,6 +3174,7 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
+        ${actions}
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>`;
   }
@@ -3178,6 +3195,9 @@
         <span><strong style="color:var(--text-strong)">${esc(name)}</strong> is throwing…</span>
         <span style="font-size:var(--fs-xs)">Score updates dart by dart.</span>
       </div>`;
+    }
+    if (g.busted || g.current.length >= 3) {
+      return `<p class="pad__hint">${g.busted ? "Bust — undo the last dart or end the turn." : "Visit complete — undo the last dart or end the turn."}</p>`;
     }
     if (g.game === "atw") {
       return atwInputHtml(g.marksPer === 3, (g.progress[g.turn] || 0) >= 20);
@@ -3419,6 +3439,45 @@
     }
   }
 
+  async function undoPracticeThrow(entry) {
+    try {
+      const resp = await apiJSON(`/practice/${entry.practice}/${encodeURIComponent(entry.id)}/undo`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!resp || !resp.state) throw new Error((resp && resp.error) || "Nothing to undo");
+      entry.state = resp.state;
+      if (entry.practice === "checkout") {
+        // keep visits count roughly in sync with committed history
+        const p = ((resp.state || {}).players || [])[0] || {};
+        entry.visits = Math.floor(((p.history || []).length) / 3);
+      }
+      playMsg = resp.state.message || "Last dart undone.";
+      repo.activeGames.save(active);
+      if (playId !== entry.id) return;
+      renderPlay();
+    } catch (err) {
+      if (playId !== entry.id) return;
+      playMsg = err.message;
+      renderPlay();
+    }
+  }
+
+  async function undoMatchThrow() {
+    const id = playId;
+    try {
+      const resp = await apiJSON(`/matches/${encodeURIComponent(id)}/undo`, { method: "POST", body: JSON.stringify({}) });
+      if (playId !== id || !resp || !resp.match) return;
+      playMatch = resp.match;
+      playGameIndex = resp.match.current_game_index || 0;
+      pendingVisitMsg = "";
+      playMsg = resp.error || "Last dart undone.";
+      renderPlay();
+    } catch (err) {
+      if (playId === id) { playMsg = err.message; renderPlay(); }
+    }
+  }
+
   /* ---------- opponent roster ---------- */
   /* Bots throw on the backend (end-turn auto-play); the frontend only lists
      the roster for the setup slots. */
@@ -3521,12 +3580,12 @@
     if (m.status !== "completed") {
       const st = m.current_game_state || {};
       const p = (st.players || [])[st.current_player || 0];
-      if (p && (p.turn_darts || []).length >= 3) {
+      if (p && ((p.turn_darts || []).length >= 3 || p.busted)) {
         playMatch = m;
         playGameIndex = m.current_game_index || 0;
         pendingVisitMsg = visitSummaryOf(m);
+        playMsg = pendingVisitMsg;
         renderPlay();
-        await endMatchTurn();
         return;
       }
     }
@@ -4361,11 +4420,33 @@
       const g = currentPlay();
       if (!g) return;
       const isMatch = g.kind === "match";
+
+      const undoBtn = e.target.closest("[data-undo]");
+      if (undoBtn) {
+        playMsg = "";
+        if (isMatch) undoMatchThrow();
+        else undoPracticeThrow(g.entry);
+        return;
+      }
+      const endTurnBtn = e.target.closest("[data-end-turn]");
+      if (endTurnBtn) {
+        if (isMatch) {
+          const m = playMatch;
+          if (m) {
+            pendingVisitMsg = visitSummaryOf(m);
+            playMsg = pendingVisitMsg;
+            renderPlay();
+            endMatchTurn();
+          }
+        }
+        return;
+      }
+
       /* matches: only a human mid-visit may throw */
       if (isMatch) {
         const st = (playMatch || {}).current_game_state || {};
         const p = (st.players || [])[st.current_player || 0];
-        if ((p && (p.turn_darts || []).length >= 3) || aiPlay) return;
+        if ((p && ((p.turn_darts || []).length >= 3 || p.busted)) || aiPlay) return;
       }
       const submit = (segment) => {
         playMsg = "";

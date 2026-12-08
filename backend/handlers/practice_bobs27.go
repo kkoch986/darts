@@ -138,6 +138,39 @@ func StartBobs27Practice(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(Bobs27PracticeResponse{PracticeID: pid, State: bobs27DrillState(game)})
 }
 
+func Bobs27PracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := bobs27Games[id]
+	practiceMu.RUnlock()
+	if !ok {
+		game = &engine.Bobs27Game{}
+		if !loadPractice(id, practiceKindBobs27, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		bobs27Games[id] = game
+		practiceMu.Unlock()
+	}
+
+	if err := game.UndoLastThrow(); err != nil {
+		st := bobs27DrillState(game)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Bobs27PracticeResponse{PracticeID: id, State: st})
+		return
+	}
+
+	st := bobs27DrillState(game)
+	st.Message = "Last dart undone."
+	savePractice(id, practiceKindBobs27, game)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(Bobs27PracticeResponse{PracticeID: id, State: st})
+}
+
 func Bobs27PracticeThrow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 

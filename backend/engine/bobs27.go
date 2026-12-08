@@ -34,12 +34,13 @@ type Bobs27DoubleStat struct {
 
 // Bobs27Visit is one committed three-dart visit.
 type Bobs27Visit struct {
-	Target     int    `json:"target"`
-	Label      string `json:"label"`
-	Hits       int    `json:"hits"`
-	Darts      int    `json:"darts"`
-	Delta      int    `json:"delta"`
-	ScoreAfter int    `json:"score_after"`
+	Target      int    `json:"target"`
+	Label       string `json:"label"`
+	Hits        int    `json:"hits"`
+	Darts       int    `json:"darts"`
+	Delta       int    `json:"delta"`
+	ScoreAfter  int    `json:"score_after"`
+	DartResults []bool `json:"dart_results,omitempty"`
 }
 
 // Bobs27Game is a solo Bob's 27 run through the doubles.
@@ -170,13 +171,16 @@ func (g *Bobs27Game) EndTurn() {
 		delta = -Bobs27DoubleValue(target)
 		g.Score += delta
 	}
+	dartResults := make([]bool, len(g.TurnDarts))
+	copy(dartResults, g.TurnDarts)
 	g.Visits = append(g.Visits, Bobs27Visit{
-		Target:     target,
-		Label:      Bobs27TargetLabel(target),
-		Hits:       hits,
-		Darts:      len(g.TurnDarts),
-		Delta:      delta,
-		ScoreAfter: g.Score,
+		Target:      target,
+		Label:       Bobs27TargetLabel(target),
+		Hits:        hits,
+		Darts:       len(g.TurnDarts),
+		Delta:       delta,
+		ScoreAfter:  g.Score,
+		DartResults: dartResults,
 	})
 	g.TurnDarts = nil
 	g.Progress++
@@ -189,4 +193,118 @@ func (g *Bobs27Game) EndTurn() {
 	if g.Progress >= len(g.Sequence) {
 		g.IsOver = true
 	}
+}
+
+// UndoLastThrow removes the last recorded dart. If the current visit is empty,
+// it retracts the last committed visit and then undoes its last dart so the
+// mistaken score can be corrected in one step.
+func (g *Bobs27Game) UndoLastThrow() error {
+	if len(g.TurnDarts) == 0 {
+		if err := g.undoLastVisit(); err != nil {
+			return err
+		}
+	}
+
+	lastIdx := len(g.TurnDarts) - 1
+	hit := g.TurnDarts[lastIdx]
+	g.TurnDarts = g.TurnDarts[:lastIdx]
+	g.Darts--
+
+	target := g.Target()
+	if stat := g.PerDouble[target]; stat != nil {
+		if stat.Darts > 0 {
+			stat.Darts--
+		}
+		if hit && stat.Hits > 0 {
+			stat.Hits--
+		}
+		if stat.Darts <= 0 {
+			delete(g.PerDouble, target)
+		}
+	}
+	if hit {
+		g.Hits--
+		g.Score -= Bobs27DoubleValue(target)
+	}
+
+	g.IsOver = false
+	g.Eliminated = false
+	return nil
+}
+
+func (g *Bobs27Game) undoLastVisit() error {
+	if len(g.Visits) == 0 {
+		return fmt.Errorf("nothing to undo")
+	}
+	last := g.Visits[len(g.Visits)-1]
+	g.Visits = g.Visits[:len(g.Visits)-1]
+
+	g.Progress--
+	if g.Progress < 0 {
+		g.Progress = 0
+	}
+	preVisit := last.ScoreAfter - last.Delta
+	g.IsOver = false
+	g.Eliminated = false
+
+	// Restore the visit darts so the player can undo individual darts.
+	darts := make([]bool, len(last.DartResults))
+	copy(darts, last.DartResults)
+	if len(darts) == 0 && last.Darts > 0 {
+		// Back-compat for old sessions without dart_results.
+		darts = make([]bool, last.Darts)
+		for i := 0; i < last.Hits && i < len(darts); i++ {
+			darts[i] = true
+		}
+	}
+	g.TurnDarts = darts
+
+	// Restore score to pre-visit, then re-apply hits from restored darts.
+	g.Score = preVisit
+	target := g.Target()
+	for _, hit := range g.TurnDarts {
+		if hit {
+			g.Score += Bobs27DoubleValue(target)
+		}
+	}
+
+	// Recompute totals from visits + current turn.
+	g.recomputeTotals()
+	return nil
+}
+
+func (g *Bobs27Game) recomputeTotals() {
+	hits := 0
+	darts := 0
+	per := map[int]*Bobs27DoubleStat{}
+	// Rebuild from committed visits.
+	for _, v := range g.Visits {
+		darts += v.Darts
+		hits += v.Hits
+		st := per[v.Target]
+		if st == nil {
+			st = &Bobs27DoubleStat{}
+			per[v.Target] = st
+		}
+		st.Darts += v.Darts
+		st.Hits += v.Hits
+	}
+	// Add current turn darts.
+	target := g.Target()
+	for _, hit := range g.TurnDarts {
+		darts++
+		st := per[target]
+		if st == nil {
+			st = &Bobs27DoubleStat{}
+			per[target] = st
+		}
+		st.Darts++
+		if hit {
+			hits++
+			st.Hits++
+		}
+	}
+	g.Hits = hits
+	g.Darts = darts
+	g.PerDouble = per
 }

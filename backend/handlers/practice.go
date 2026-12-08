@@ -167,6 +167,40 @@ func CheckoutPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func CheckoutPracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := practiceGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		game = &engine.X01GameState{}
+		if !loadPractice(id, practiceKindCheckout, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		refreshGameAdvice(game)
+		practiceMu.Lock()
+		practiceGames[id] = game
+		practiceMu.Unlock()
+	}
+
+	if err := undoX01Practice(game); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(CheckoutPracticeResponse{PracticeID: id, StartingScore: game.StartingScore, State: game, Error: err.Error()})
+		return
+	}
+	savePractice(id, practiceKindCheckout, game)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CheckoutPracticeResponse{
+		PracticeID:    id,
+		StartingScore: game.StartingScore,
+		State:         game,
+	})
+}
+
 func errText(err error) string {
 	if err == nil {
 		return ""
@@ -192,6 +226,7 @@ type TargetPracticeState struct {
 	Streak   int    `json:"streak"`
 	Best     int    `json:"best"`
 	Current  []int  `json:"current"`
+	History  []int  `json:"history,omitempty"`
 	Finished bool   `json:"finished"`
 	Message  string `json:"message"`
 }
@@ -242,6 +277,36 @@ func StartTargetPractice(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(TargetPracticeResponse{PracticeID: id, State: state})
 }
 
+func TargetPracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	state, ok := targetGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		state = &TargetPracticeState{}
+		if !loadPractice(id, practiceKindTarget, state) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		targetGames[id] = state
+		practiceMu.Unlock()
+	}
+
+	if err := state.UndoLastThrow(); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(TargetPracticeResponse{PracticeID: id, State: state})
+		return
+	}
+	state.Message = "Last dart undone."
+	savePractice(id, practiceKindTarget, state)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(TargetPracticeResponse{PracticeID: id, State: state})
+}
+
 func TargetPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -282,7 +347,12 @@ func (s *TargetPracticeState) ThrowHit(hit bool) {
 	if len(s.Current) >= 3 {
 		s.Current = []int{}
 	}
+	v := 0
+	if hit {
+		v = 1
+	}
 	s.Done++
+	s.History = append(s.History, v)
 	if hit {
 		s.Current = append(s.Current, 1)
 		s.Hits++
@@ -299,6 +369,56 @@ func (s *TargetPracticeState) ThrowHit(hit bool) {
 		s.Message = "Visit complete — next dart opens a new visit."
 	}
 	if s.Done >= s.Darts {
+		s.Finished = true
+	}
+}
+
+// UndoLastThrow removes the last recorded dart and rebuilds the derived state.
+func (s *TargetPracticeState) UndoLastThrow() error {
+	if len(s.History) == 0 {
+		// Back-compat: allow undoing within the current visit only.
+		if len(s.Current) == 0 {
+			return fmt.Errorf("nothing to undo")
+		}
+		s.Current = s.Current[:len(s.Current)-1]
+		if s.Done > 0 {
+			s.Done--
+		}
+		s.rebuildFromHistory()
+		return nil
+	}
+	s.History = s.History[:len(s.History)-1]
+	s.rebuildFromHistory()
+	return nil
+}
+
+func (s *TargetPracticeState) rebuildFromHistory() {
+	s.Done = len(s.History)
+	s.Hits = 0
+	s.Streak = 0
+	s.Best = 0
+	s.Current = []int{}
+	s.Finished = false
+	s.Message = ""
+	for i, v := range s.History {
+		if i%3 == 0 {
+			s.Current = []int{}
+		}
+		s.Current = append(s.Current, v)
+		if v == 1 {
+			s.Hits++
+			s.Streak++
+			if s.Streak > s.Best {
+				s.Best = s.Streak
+			}
+		} else {
+			s.Streak = 0
+		}
+	}
+	if len(s.Current) >= 3 && s.Done < s.Darts {
+		s.Message = "Visit complete — next dart opens a new visit."
+	}
+	if s.Done >= s.Darts && s.Darts > 0 {
 		s.Finished = true
 	}
 }
@@ -441,6 +561,39 @@ func StartAtwPractice(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: pid, State: atwDrillState(game)})
+}
+
+func AtwPracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	game, ok := atwGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		game = &engine.AtwGameState{}
+		if !loadPractice(id, practiceKindAtw, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		atwGames[id] = game
+		practiceMu.Unlock()
+	}
+
+	if err := game.UndoLastThrow(); err != nil {
+		st := atwDrillState(game)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: id, State: st})
+		return
+	}
+
+	st := atwDrillState(game)
+	st.Message = "Last dart undone."
+	savePractice(id, practiceKindAtw, game)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: id, State: st})
 }
 
 func AtwPracticeThrow(w http.ResponseWriter, r *http.Request) {
@@ -597,6 +750,94 @@ func StartCricketPractice(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: pid, State: cricketDrillState(game, s)})
+}
+
+func reopenCricketLastVisit(g *engine.CricketGameState) error {
+	p := g.CurrentTurnPlayer()
+	if len(p.TurnDarts) > 0 || len(p.History) == 0 {
+		return fmt.Errorf("nothing to undo")
+	}
+	lastRound := p.History[len(p.History)-1].Round
+	start := len(p.History)
+	for start > 0 && p.History[start-1].Round == lastRound {
+		start--
+		if p.History[start].DartNum == 1 {
+			break
+		}
+	}
+	visit := make([]engine.ThrowRecord, len(p.History)-start)
+	copy(visit, p.History[start:])
+	p.History = p.History[:start]
+
+	g.IsOver = false
+	g.Winner = nil
+	if g.Round > lastRound {
+		g.Round = lastRound
+	}
+	p.TurnDarts = visit
+	p.DartsUsed = len(visit)
+	return nil
+}
+
+func undoCricketPractice(s *cricketDrillSession) error {
+	g := s.game
+	wasOver := g.IsOver
+	winner := g.Winner
+	// Determine if we need to reopen a committed visit.
+	needReopen := len(g.CurrentTurnPlayer().TurnDarts) == 0
+	if needReopen {
+		if err := reopenCricketLastVisit(g); err != nil {
+			return err
+		}
+	}
+	// Allow undoing a finishing dart in solo practice.
+	g.IsOver = false
+	g.Winner = nil
+	err := g.UndoLastThrow()
+	if err != nil {
+		// restore if undo failed
+		g.IsOver = wasOver
+		g.Winner = winner
+		return err
+	}
+	if s.darts > 0 {
+		s.darts--
+	}
+	g.RecomputeScores()
+	return nil
+}
+
+func CricketPracticeUndo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	practiceMu.RLock()
+	sess, ok := cricketGames[id]
+	practiceMu.RUnlock()
+	if !ok {
+		sess = &cricketDrillSession{}
+		if !loadPractice(id, practiceKindCricket, sess) || sess.game == nil {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		cricketGames[id] = sess
+		practiceMu.Unlock()
+	}
+
+	if err := undoCricketPractice(sess); err != nil {
+		st := cricketDrillState(sess.game, sess)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: id, State: st})
+		return
+	}
+
+	st := cricketDrillState(sess.game, sess)
+	st.Message = "Last dart undone."
+	savePractice(id, practiceKindCricket, sess)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: id, State: st})
 }
 
 func CricketPracticeThrow(w http.ResponseWriter, r *http.Request) {
