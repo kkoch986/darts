@@ -567,7 +567,7 @@
      click-to-reload on purpose: a game may be in progress and we never want to
      yank the screen mid-throw. */
   const UPDATE_POLL_MS = 5 * 60 * 1000;
-  let deployedVersion = null;    // version this page loaded against
+  let deployedVersion = null;    // { version, builtAt } for this page load baseline
   let updatePromptShown = false;
   let lastUpdateCheckAt = 0;
 
@@ -577,7 +577,8 @@
     const type = res.headers.get("content-type") || "";
     if (!type.includes("application/json")) return null; // SPA fallback served index.html
     const data = await res.json();
-    return data && typeof data.version === "string" && data.version ? data.version : null;
+    if (!data || typeof data.version !== "string" || !data.version) return null;
+    return { version: data.version, builtAt: (typeof data.builtAt === "string" && data.builtAt) ? data.builtAt : null };
   }
 
   function showUpdatePrompt() {
@@ -598,11 +599,11 @@
   async function checkForUpdate() {
     if (updatePromptShown) return;
     lastUpdateCheckAt = Date.now();
-    let version = null;
-    try { version = await fetchDeployedVersion(); } catch { return; } // offline, or version.json not deployed
-    if (!version) return;
-    if (deployedVersion === null) { deployedVersion = version; return; } // first read is the baseline
-    if (version !== deployedVersion) showUpdatePrompt();
+    let verInfo = null;
+    try { verInfo = await fetchDeployedVersion(); } catch { return; } // offline, or version.json not deployed
+    if (!verInfo) return;
+    if (deployedVersion === null) { deployedVersion = verInfo; return; } // first read is the baseline
+    if (verInfo.version !== deployedVersion.version) showUpdatePrompt();
   }
 
   function startUpdateWatch() {
@@ -4095,7 +4096,12 @@
       const type = res.headers.get("content-type") || "";
       if (!type.includes("application/json")) return; // SPA fallback served index.html
       const data = await res.json();
-      if (data && typeof data.version === "string" && data.version) el.textContent = `v${data.version}`;
+      if (data && typeof data.version === "string" && data.version) {
+        const ver = `v${data.version}`;
+        const builtAt = (typeof data.builtAt === "string" && data.builtAt && data.builtAt !== "unknown") ? data.builtAt : null;
+        el.textContent = builtAt ? `${ver} · built ${builtAt}` : ver;
+        el.title = builtAt ? `Deployed version/build time: ${ver}, built ${builtAt}` : "Deployed version";
+      }
     } catch { /* offline or not deployed — keep the default */ }
   }
 

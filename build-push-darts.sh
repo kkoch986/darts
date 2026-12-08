@@ -23,12 +23,14 @@ docker build -f ./backend/Dockerfile -t "$BACKEND_TAG" ./backend
 # outside a git checkout.
 VERSION="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 if [ -n "$(git status --porcelain 2>/dev/null)" ]; then VERSION="${VERSION}-dirty"; fi
-echo "==> Frontend version: $VERSION"
+BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "==> Frontend version: $VERSION (built $BUILD_TIME)"
 
 echo "==> Building frontend (DARTS_BACKEND_HOST=darts-backend)"
 docker build \
   --build-arg DARTS_BACKEND_HOST=darts-backend \
   --build-arg DARTS_VERSION="$VERSION" \
+  --build-arg DARTS_BUILD_TIME="$BUILD_TIME" \
   -f ./frontend/Dockerfile \
   -t "$FRONTEND_TAG" \
   ./frontend

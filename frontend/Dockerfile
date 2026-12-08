@@ -21,8 +21,9 @@ COPY static/sw.js /usr/share/nginx/html/
 
 # App version shown in the UI footer: baked into version.json, which the app
 # fetches on boot (see frontend/static/app.js). build-push-darts.sh passes the
-# git commit; defaults to "dev".
+# git commit and build time; defaults to "dev"/"unknown".
 ARG DARTS_VERSION=dev
-RUN printf '{"version":"%s"}\n' "${DARTS_VERSION}" > /usr/share/nginx/html/version.json
+ARG DARTS_BUILD_TIME=unknown
+RUN printf '{"version":"%s","builtAt":"%s"}\n' "${DARTS_VERSION}" "${DARTS_BUILD_TIME}" > /usr/share/nginx/html/version.json
 
 EXPOSE 80
