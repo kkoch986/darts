@@ -82,6 +82,8 @@ func Setup() http.Handler {
 			r.Post("/atw/{id}/throw", handlers.AtwPracticeThrow)
 			r.Post("/cricket", handlers.StartCricketPractice)
 			r.Post("/cricket/{id}/throw", handlers.CricketPracticeThrow)
+			r.Post("/bobs27", handlers.StartBobs27Practice)
+			r.Post("/bobs27/{id}/throw", handlers.Bobs27PracticeThrow)
 		})
 
 		r.Route("/tournaments", func(r chi.Router) {
