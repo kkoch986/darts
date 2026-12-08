@@ -333,9 +333,25 @@ svg { display: block; }
 }
 .seg__btn:hover { background: var(--surface-3); color: var(--text-strong); }
 .seg__btn:active { transform: translateY(1px); }
+/* multiplier buttons: distinct colours so single/double/treble are obvious */
+.seg__btn[data-mult="1"] { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+.seg__btn[data-mult="2"] { border-color: rgba(251, 191, 36, 0.45); color: #fcd34d; }
+.seg__btn[data-mult="3"] { border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
+.seg__btn[data-mult="1"]:hover { background: rgba(16, 185, 129, 0.10); color: #a7f3d0; }
+.seg__btn[data-mult="2"]:hover { background: rgba(251, 191, 36, 0.10); color: #fde68a; }
+.seg__btn[data-mult="3"]:hover { background: rgba(248, 113, 113, 0.10); color: #fecaca; }
 .seg__btn.is-active {
   background: var(--emerald-700); border-color: var(--emerald-500);
   color: #fff;
+}
+.seg__btn[data-mult="1"].is-active, .seg__btn[data-mult="1"].is-active:hover {
+  background: #065f46; border-color: #34d399; color: #ecfdf5;
+}
+.seg__btn[data-mult="2"].is-active, .seg__btn[data-mult="2"].is-active:hover {
+  background: #78350f; border-color: #fbbf24; color: #fffbeb;
+}
+.seg__btn[data-mult="3"].is-active, .seg__btn[data-mult="3"].is-active:hover {
+  background: #7f1d1d; border-color: #f87171; color: #fef2f2;
 }
 .seg--mode { margin-bottom: var(--s5); }
 .seg--mode .seg__btn { padding: 12px 8px; font-size: var(--fs-body); }

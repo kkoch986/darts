@@ -4423,7 +4423,16 @@
       const num = e.target.closest("[data-pad]");
       if (num) {
         const n = Number(num.getAttribute("data-pad"));
-        submit(playMult === 1 ? String(n) : playMult === 2 ? `D${n}` : `T${n}`);
+        const mult = playMult;
+        if (mult !== 1) {
+          playMult = 1;
+          $$("#play-body [data-mult]").forEach((b) => {
+            const on = Number(b.getAttribute("data-mult")) === 1;
+            b.classList.toggle("is-active", on);
+            b.setAttribute("aria-pressed", String(on));
+          });
+        }
+        submit(mult === 1 ? String(n) : mult === 2 ? `D${n}` : `T${n}`);
       }
     });
 
