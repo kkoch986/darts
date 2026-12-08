@@ -2926,6 +2926,17 @@
       finishMatch(m);
       return;
     }
+
+    /* Bot reply: play the returned darts one at a time — in the throw modal
+       and on the scoreboard. The backend already handed the turn back after
+       the bot visit, so key the replay off ai_turns, not the current turn. */
+    const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
+    if (turns.length) {
+      if (pendingVisitMsg) { playMsg = pendingVisitMsg; pendingVisitMsg = ""; }
+      startAiReplay(m, turns);
+      return;
+    }
+
     if (resp.error) playMsg = bustMessage(resp.error, m);
     else if (legChanged) playMsg = `Leg ${(m.current_game_index || 0) + 1} — ${throwerName(m)} throws first.`;
     else if (pendingVisitMsg) {
@@ -2934,8 +2945,6 @@
     }
 
     if (currentIsBot(m)) {
-      const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
-      if (turns.length) { startAiReplay(m, turns); return; }
       renderPlay();
       /* Bot on throw with nothing played yet (leg opened on a bot, or a bust
          left the bot on turn): end-turn makes the backend play it. */
@@ -2943,6 +2952,73 @@
       return;
     }
     renderPlay();
+  }
+
+  /* ---------- AI throw modal ---------- */
+  /* While a bot visit replays, a centered modal lands each dart one at a
+     time so the throw is easy to follow. Purely presentation: the scoreboard
+     underneath keeps filling in too, and the modal dismisses itself when the
+     visit is done (Escape closes it early — the replay continues silently). */
+  let aiModalTimer = 0;
+
+  const aiModalEl = () => $("#ai-modal");
+
+  const aiModalSlotsHtml = () =>
+    [0, 1, 2].map(() => '<span class="aimodal__dart" aria-hidden="true">–</span>').join("");
+
+  function openAiModal(grp, groupCount) {
+    const root = aiModalEl();
+    if (!root || !grp) return;
+    clearTimeout(aiModalTimer);
+    $("#ai-modal-title").textContent = `${grp.name} is throwing…`;
+    $("#ai-modal-darts").innerHTML = aiModalSlotsHtml();
+    $("#ai-modal-meta").textContent = groupCount > 1 ? `Visit 1 of ${groupCount}` : "";
+    $("#ai-modal-live").textContent = "";
+    root.hidden = false;
+    requestAnimationFrame(() => root.classList.add("is-open"));
+  }
+
+  /* Multi-visit replays: reset the slots for the bot's next visit. */
+  function aiModalNextVisit() {
+    const root = aiModalEl();
+    const grp = aiPlay && aiPlay.groups[aiPlay.gi];
+    if (!root || root.hidden || !grp) return;
+    $("#ai-modal-title").textContent = `${grp.name} is throwing…`;
+    $("#ai-modal-darts").innerHTML = aiModalSlotsHtml();
+    $("#ai-modal-meta").textContent =
+      aiPlay.groups.length > 1 ? `Visit ${aiPlay.gi + 1} of ${aiPlay.groups.length}` : "";
+    $("#ai-modal-live").textContent = "";
+  }
+
+  /* Land one dart into its slot: segment label plus a per-game hint. */
+  function aiModalShowDart(t, idx) {
+    const root = aiModalEl();
+    if (!root || root.hidden) return;
+    const slot = $("#ai-modal-darts").children[idx];
+    if (!slot) return;
+    const game = (playMatch || {}).type;
+    const label = dartLabelOf({ label: t.segment }) || "Miss";
+    const miss = label === "Miss";
+    const bust = !!t.error;
+    let sub = "";
+    if (bust) sub = "Bust";
+    else if (game === "cricket") sub = t.points > 0 ? `+${t.points} pts` : "No points";
+    else if (game === "atw") sub = t.points > 0 ? "Hit" : "Miss";
+    else if (!miss) sub = `−${t.points}`;
+    const cls = bust ? " is-bust" : miss ? " is-miss" : " is-hit";
+    slot.className = `aimodal__dart${cls}`;
+    slot.innerHTML = sub ? `${esc(label)}<span class="aimodal__sub">${esc(sub)}</span>` : esc(label);
+    $("#ai-modal-live").textContent = `${label}${sub ? `, ${sub}` : ""}`;
+  }
+
+  function closeAiModal() {
+    const root = aiModalEl();
+    if (!root || root.hidden) return;
+    root.classList.remove("is-open");
+    clearTimeout(aiModalTimer);
+    aiModalTimer = setTimeout(() => {
+      if (!root.classList.contains("is-open")) root.hidden = true;
+    }, 220);
   }
 
   /* Bot visits arrive as finished dart lists. Replay them one dart at a time
@@ -2960,19 +3036,23 @@
       grp.player = Math.max(0, players.findIndex((p) => p.id === grp.playerId));
     });
     aiPlay = { groups, gi: 0, shown: 0, legIndex: m.current_game_index || 0 };
+    openAiModal(groups[0], groups.length);
     renderPlay();
     aiTimer = setInterval(() => {
       if (!aiPlay) { clearInterval(aiTimer); return; }
-      aiPlay.shown += 1;
       const grp = aiPlay.groups[aiPlay.gi];
-      if (aiPlay.shown >= (grp ? grp.darts.length : 0)) {
-        if (aiPlay.gi + 1 < aiPlay.groups.length) {
-          aiPlay.gi += 1;
-          aiPlay.shown = 0;
-        } else {
-          finishAiReplay();
-          return;
-        }
+      const total = grp ? grp.darts.length : 0;
+      if (aiPlay.shown < total) {
+        /* land the next dart, then let it sit for a tick before moving on */
+        aiModalShowDart(grp.darts[aiPlay.shown], aiPlay.shown);
+        aiPlay.shown += 1;
+      } else if (aiPlay.gi + 1 < aiPlay.groups.length) {
+        aiPlay.gi += 1;
+        aiPlay.shown = 0;
+        aiModalNextVisit();
+      } else {
+        finishAiReplay();
+        return;
       }
       renderPlay();
     }, 650);
@@ -2980,6 +3060,7 @@
 
   function finishAiReplay() {
     clearInterval(aiTimer);
+    closeAiModal();
     const legIndex = aiPlay ? aiPlay.legIndex : 0;
     const lastGroup = aiPlay && aiPlay.groups.length ? aiPlay.groups[aiPlay.groups.length - 1] : null;
     aiPlay = null;
@@ -3010,6 +3091,7 @@
      describe the deciding leg; ATW visits and the MPR series span the match. */
   function finishMatch(m) {
     clearTimeout(aiTimer);
+    closeAiModal();
     aiPlay = null;
     const g = matchView(m);
     const widx = Math.max(0, (m.players || []).findIndex((p) => p.id === m.winner_id));
@@ -3261,6 +3343,7 @@
       playMatch = m;
       playGameIndex = m.current_game_index || 0;
     }
+    closeAiModal();
     aiPlay = null;
     playMult = 1;
     playMsg = "";
@@ -3285,6 +3368,7 @@
   function closePlay() {
     clearTimeout(aiTimer);
     clearInterval(aiTimer);
+    closeAiModal();
     aiPlay = null;
     playId = null;
     playMatch = null;
@@ -3516,7 +3600,11 @@
     /* sheet + scrim */
     $("#sheet-close").addEventListener("click", closeSheet);
     $("#scrim").addEventListener("click", closeSheet);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!$("#sheet").hidden) closeSheet();
+      else closeAiModal();
+    });
 
     /* play view */
     $("#play-head").addEventListener("click", (e) => {

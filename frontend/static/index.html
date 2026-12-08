@@ -67,7 +67,7 @@
 }
 /* /OD-LAYOUT-PRIMITIVES v1 */
 </style>
-<link rel="stylesheet" href="styles.css?v=27">
+<link rel="stylesheet" href="styles.css?v=28">
 </head>
 <body>
 <a class="skiplink" href="#main">Skip to content</a>
@@ -779,6 +779,18 @@
   <div class="sheet__body" id="sheet-body"></div>
 </div>
 
+<div class="aimodal" id="ai-modal" role="dialog" aria-labelledby="ai-modal-title" hidden>
+  <div class="aimodal__card">
+    <div class="aimodal__head">
+      <span class="aiwait__dot" aria-hidden="true"></span>
+      <h2 class="aimodal__title" id="ai-modal-title">AI is throwing…</h2>
+    </div>
+    <div class="aimodal__darts" id="ai-modal-darts" aria-hidden="true"></div>
+    <p class="aimodal__meta" id="ai-modal-meta"></p>
+    <p class="sr-only" id="ai-modal-live" aria-live="polite"></p>
+  </div>
+</div>
+
 <div class="toaster" id="toaster" role="status" aria-live="polite"></div>
 
 <script>
@@ -833,6 +845,6 @@
   window.addEventListener('load', enableScreenLock);
 </script>
 <script>window.DARTS_OPPONENT_PROVIDER = "backend";</script>
-<script src="app.js?v=27" defer></script>
+<script src="app.js?v=28" defer></script>
 </body>
 </html>
