@@ -307,7 +307,7 @@
     score: 501,
     len: 1,
     practice: "target",
-    darts: 20,
+    darts: 21,
     atwMarks: 1,
     pAtwMarks: 1,
     pBobs: { hard: false, reverse: false, even: false },
@@ -356,7 +356,7 @@
 
   /* practice hub quick start */
   let hubMode = "target";
-  let hubDarts = 20;
+  let hubDarts = 21;
   let hubAtwMarks = 1;
   let hubBobs = { hard: false, reverse: false, even: false };
 
@@ -4257,7 +4257,7 @@
     }, "target");
 
     if ($('[data-darts]')) {
-      bindSegGroup($('[data-darts]').parentElement, "data-darts", (val) => { state.darts = Number(val); }, "20");
+      bindSegGroup($('[data-darts]').parentElement, "data-darts", (val) => { state.darts = Number(val); }, "21");
     }
 
     if ($('[data-patwmarks]')) {
@@ -4328,7 +4328,7 @@
         $$("[data-hubpane]").forEach((p) => { p.hidden = p.getAttribute("data-hubpane") !== val; });
       }, "target");
 
-      bindSegGroup($("[data-hubdarts]").parentElement, "data-hubdarts", (val) => { hubDarts = Number(val); }, "20");
+      bindSegGroup($("[data-hubdarts]").parentElement, "data-hubdarts", (val) => { hubDarts = Number(val); }, "21");
 
       if ($("[data-hubatwmarks]")) {
         bindSegGroup($("[data-hubatwmarks]").parentElement, "data-hubatwmarks", (val) => { hubAtwMarks = Number(val); }, "1");

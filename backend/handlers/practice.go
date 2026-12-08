@@ -254,10 +254,14 @@ func StartTargetPractice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Darts == 0 {
-		req.Darts = 20
+		req.Darts = 21
 	}
 	if req.Darts < 1 || req.Darts > 1000 {
 		http.Error(w, "darts must be between 1 and 1000", http.StatusBadRequest)
+		return
+	}
+	if req.Darts%3 != 0 {
+		http.Error(w, "darts must be a multiple of 3 (complete visits)", http.StatusBadRequest)
 		return
 	}
 
