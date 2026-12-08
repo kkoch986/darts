@@ -1232,27 +1232,6 @@ body.is-play .appfooter { display: none; }
 .profilerow__check { color: var(--emerald-400); flex: none; display: grid; place-items: center; }
 .profilerow__del { align-self: center; flex: none; width: 40px; height: 40px; }
 
-.roster { display: grid; }
-.roster__row {
-  display: flex; align-items: center; gap: var(--s3);
-  padding: var(--s3) 0; border-bottom: 1px solid var(--border-soft);
-}
-.roster__row:last-child { border-bottom: 0; }
-.roster__avatar {
-  width: 36px; height: 36px; border-radius: var(--r-pill); flex: none;
-  display: grid; place-items: center;
-  background: var(--surface-3); color: var(--text-strong);
-  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs);
-}
-.roster__avatar--you { background: rgba(16, 185, 129, 0.16); color: var(--emerald-400); }
-.roster__body { display: grid; min-width: 0; gap: 1px; }
-.roster__name {
-  font-weight: 600; font-size: var(--fs-sm); color: var(--text-strong);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.roster__meta { font-size: var(--fs-xs); color: var(--muted); }
-.roster__row .badge-soft { margin-left: auto; flex: none; }
-
 /* ============================================================
     Match play — scoreboard, AI wait, turn history
     ============================================================ */

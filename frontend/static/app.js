@@ -1289,26 +1289,6 @@
     const total = players.length;
     $("#pf-sub").textContent =
       `${total} player${total === 1 ? "" : "s"} · ${recent.length} result${recent.length === 1 ? "" : "s"} logged`;
-
-    const wrap = $("#roster");
-    if (!wrap) return;
-    wrap.innerHTML = players.map((p) => {
-      const short = (p.short || p.name).split(/\s+/)[0];
-      const mentions = recent.filter((r) =>
-        (r.a && (r.a === p.name || r.b === p.name || r.a.includes(short) || r.b.includes(short))) ||
-        (r.label && r.label.includes(short)) ||
-        (r.result && r.result.includes(short))
-      ).length;
-      return `
-      <div class="roster__row">
-        <span class="roster__avatar roster__avatar--you">${esc(p.initials || initialsOf(p.name))}</span>
-        <span class="roster__body">
-          <span class="roster__name">${esc(p.name)}</span>
-          <span class="roster__meta">${mentions ? `In ${mentions} of your results` : "No results yet"}</span>
-        </span>
-        <span class="badge-soft badge-soft--win">Player</span>
-      </div>`;
-    }).join("");
   }
 
   const cleanProfileName = (value) => String(value || "").trim().replace(/\s+/g, " ").slice(0, 40);
@@ -4254,9 +4234,6 @@
     if (pfSwitch) pfSwitch.addEventListener("click", openProfileSwitcher);
     const pfEdit = $("#pf-edit");
     if (pfEdit) pfEdit.addEventListener("click", openRenameProfile);
-    const rosterAdd = $("#roster-add");
-    if (rosterAdd) rosterAdd.addEventListener("click", () => openNewPlayer(null));
-
     /* stats page: tabs + side nav */
     const statsRoot = $("#stats");
     if (statsRoot) {
