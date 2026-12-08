@@ -965,10 +965,21 @@ body.is-play .appfooter { display: none; }
   background: var(--surface-2); border: 1px solid var(--border);
   font-weight: 700; font-size: var(--fs-sm); color: var(--text); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
-  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease),
+              opacity var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 .pad__extra:hover { background: var(--surface-3); }
 .pad__extra:active { transform: translateY(1px); }
+.pad__extra:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.pad__extra:disabled:hover { background: var(--surface-2); }
+.pad__extra--primary {
+  background: var(--emerald-600); color: #fff; border-color: var(--emerald-500);
+}
+.pad__extra--primary:hover { background: var(--emerald-500); }
+.pad__extra--primary:disabled:hover { background: var(--emerald-600); }
+.pad__extra--secondary {
+  background: var(--surface-2); color: var(--text); border-color: var(--border);
+}
 .pad__hint { font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
 
 @media (min-width: 560px) {

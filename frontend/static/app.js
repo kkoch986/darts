@@ -2625,7 +2625,7 @@
           <button type="button" class="bigbtn bigbtn--hit" data-t="hit" data-focus-key="hit">${ICON.check}<span>Hit</span></button>
           <button type="button" class="bigbtn bigbtn--miss" data-t="miss" data-focus-key="miss">${ICON.cross}<span>Miss</span></button>
         </div>
-        ${(g.done > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${g.done > 0 ? "" : " disabled"}>Undo last dart</button></div>
       </section>`;
   }
 
@@ -2686,7 +2686,7 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
-        ${g.current.length > 0 || g.darts > 0 ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${(g.current.length > 0 || g.darts > 0) ? "" : " disabled"}>Undo last dart</button></div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       ${padSection()}`;
@@ -2806,7 +2806,7 @@
           <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
         </div>
         <div class="visit__darts">${chips}</div>
-        ${(visit.length > 0 || g.darts > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${(visit.length > 0 || g.darts > 0) ? "" : " disabled"}>Undo last dart</button></div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       ${atwInputHtml(marksMode, idx >= 20)}
@@ -2884,7 +2884,7 @@
           <span class="visit__idx od-nowrap">${visit.length >= 3 ? "Visit complete" : `Dart ${visit.length + 1} of 3`}</span>
         </div>
         <div class="visit__darts">${visitChips}</div>
-        ${(visit.length > 0 || g.darts > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${(visit.length > 0 || g.darts > 0) ? "" : " disabled"}>Undo last dart</button></div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>`;
   }
@@ -2959,7 +2959,7 @@
           <button type="button" class="bigbtn bigbtn--hit" data-t="hit" data-focus-key="hit">${ICON.check}<span>Hit</span></button>
           <button type="button" class="bigbtn bigbtn--miss" data-t="miss" data-focus-key="miss">${ICON.cross}<span>Miss</span></button>
         </div>`}
-        ${(visit.length > 0 || (g.darts || 0) > 0) ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${(visit.length > 0 || (g.darts || 0) > 0) ? "" : " disabled"}>Undo last dart</button></div>
       </section>`;
   }
 
@@ -3017,7 +3017,7 @@
           <span class="visit__idx od-nowrap">${idx}</span>
         </div>
         <div class="visit__darts">${chips}</div>
-        ${(g.visit || []).length > 0 || (g.darts || 0) > 0 ? `<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button></div>` : ""}
+        <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${((g.visit || []).length > 0 || (g.darts || 0) > 0) ? "" : " disabled"}>Undo last dart</button></div>
         <span class="sr-only">This visit: ${srVisit}</span>
       </section>
       <div class="x01-play">
@@ -3163,10 +3163,10 @@
     const humanTurn = !aiPlay && g.status !== "completed" && g.players[g.turn] && !g.players[g.turn].isBot;
     const canUndo = humanTurn && g.current.length > 0;
     const needsEndTurn = humanTurn && (full || g.busted);
-    const actions = (canUndo || needsEndTurn)
+    const actions = humanTurn
       ? `<div class="visit__actions" style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap">
-          ${canUndo ? `<button type="button" class="pad__extra" data-undo="1" data-focus-key="undo">Undo last dart</button>` : ""}
-          ${needsEndTurn ? `<button type="button" class="pad__extra" data-end-turn="1" data-focus-key="endturn">End turn</button>` : ""}
+          <button type="button" class="pad__extra pad__extra--primary" data-end-turn="1" data-focus-key="endturn"${needsEndTurn ? "" : " disabled"}>End turn</button>
+          <button type="button" class="pad__extra pad__extra--secondary" data-undo="1" data-focus-key="undo"${canUndo ? "" : " disabled"}>Undo last dart</button>
         </div>` : "";
     return `
       <section class="visit" aria-labelledby="visit-h">
