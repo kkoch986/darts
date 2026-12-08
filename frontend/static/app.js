@@ -3609,11 +3609,11 @@
   async function handleMatchResponse(id, resp, depth = 0) {
     if (playId !== id || !resp || !resp.match) return;
     const m = resp.match;
+    const legChanged = (m.current_game_index || 0) !== playGameIndex;
     const turns = Array.isArray(resp.ai_turns) ? resp.ai_turns : [];
     if (turns.length) {
       /* Defer applying AI results until the throw modal replay finishes,
          so scores/wins are not visible behind it. */
-      const legChanged = (m.current_game_index || 0) !== playGameIndex;
       pendingAiFinal = { match: m, resp, legChanged };
       if (pendingVisitMsg) { playMsg = pendingVisitMsg; pendingVisitMsg = ""; }
       startAiReplay(m, turns);
