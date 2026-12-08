@@ -67,7 +67,7 @@
 }
 /* /OD-LAYOUT-PRIMITIVES v1 */
 </style>
-<link rel="stylesheet" href="styles.css?v=26">
+<link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 <a class="skiplink" href="#main">Skip to content</a>
@@ -199,11 +199,12 @@
       <div class="pane" data-pane="practice" hidden>
         <div class="field">
           <span class="field__label" id="lbl-ptype">Practice mode</span>
-          <div class="seg" role="group" aria-labelledby="lbl-ptype">
+          <div class="seg seg--flow" role="group" aria-labelledby="lbl-ptype">
             <button type="button" class="seg__btn is-active" data-practice="target" aria-pressed="true">Target</button>
             <button type="button" class="seg__btn" data-practice="checkout" aria-pressed="false">Checkout</button>
             <button type="button" class="seg__btn" data-practice="atw" aria-pressed="false">ATW</button>
             <button type="button" class="seg__btn" data-practice="cricket" aria-pressed="false">Cricket</button>
+            <button type="button" class="seg__btn" data-practice="bobs27" aria-pressed="false">Bob's 27</button>
           </div>
         </div>
 
@@ -264,6 +265,16 @@
 
         <div class="field" data-pwhen="cricket" hidden>
           <span class="field__hint" style="display:block">Close 20 down to 15 and the bull. Solo: points score on darts thrown at numbers you have already closed — clear the board in as few darts as you can.</span>
+        </div>
+
+        <div class="field" data-pwhen="bobs27" hidden>
+          <span class="field__label">Options</span>
+          <div class="chips" role="group" aria-label="Bob's 27 options">
+            <button type="button" class="chip" data-pbobs="hard" aria-pressed="false">Hard mode</button>
+            <button type="button" class="chip" data-pbobs="reverse" aria-pressed="false">Reverse</button>
+            <button type="button" class="chip" data-pbobs="even" aria-pressed="false">Even doubles</button>
+          </div>
+          <span class="field__hint">Start on 27 and throw three darts at each double D1→D20, double bull to finish. A hit adds the double's value; missing all three costs it back. Hard: out at zero. Reverse: up and back down. Even: D2→D20 only.</span>
         </div>
 
         <button type="button" class="btn btn--primary btn--block" id="start-practice">Start practice</button>
@@ -349,11 +360,12 @@
         <h2 class="panel__title" id="hub-start-title">Quick start</h2>
       </div>
 
-      <div class="seg seg--mode" role="group" aria-label="Practice mode">
+      <div class="seg seg--mode seg--flow" role="group" aria-label="Practice mode">
         <button type="button" class="seg__btn is-active" data-hubmode="target" aria-pressed="true">Target</button>
         <button type="button" class="seg__btn" data-hubmode="checkout" aria-pressed="false">Checkout</button>
         <button type="button" class="seg__btn" data-hubmode="atw" aria-pressed="false">ATW</button>
         <button type="button" class="seg__btn" data-hubmode="cricket" aria-pressed="false">Cricket</button>
+        <button type="button" class="seg__btn" data-hubmode="bobs27" aria-pressed="false">Bob's 27</button>
       </div>
 
       <div class="pane" data-hubpane="target">
@@ -430,6 +442,20 @@
 
         <button type="button" class="btn btn--primary btn--block" id="hub-start-cricket">Start practice</button>
       </div>
+
+      <div class="pane" data-hubpane="bobs27" hidden>
+        <div class="field">
+          <span class="field__label">Options</span>
+          <div class="chips" role="group" aria-label="Bob's 27 options">
+            <button type="button" class="chip" data-hubbobs="hard" aria-pressed="false">Hard mode</button>
+            <button type="button" class="chip" data-hubbobs="reverse" aria-pressed="false">Reverse</button>
+            <button type="button" class="chip" data-hubbobs="even" aria-pressed="false">Even doubles</button>
+          </div>
+          <span class="field__hint">Start on 27 and throw three darts at each double D1→D20, double bull to finish. A hit adds the double's value; missing all three costs it back.</span>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--block" id="hub-start-bobs27">Start practice</button>
+      </div>
     </section>
 
     <div class="home-col">
@@ -453,7 +479,7 @@
             <svg class="od-icon" style="--od-icon-size:2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
           </span>
           <span class="empty__title">Nothing logged yet</span>
-          <span class="empty__body">Finish a target, checkout, ATW, or cricket session and it lands here with your hit rate or dart count.</span>
+          <span class="empty__body">Finish a target, checkout, ATW, cricket, or Bob's 27 session and it lands here with your hit rate or dart count.</span>
         </div>
         <div class="tablewrap" id="hub-recent-wrap">
           <table class="rtable">
@@ -505,7 +531,7 @@
       <div class="od-stat">
         <span class="stat__value" id="st-practice">—</span>
         <span class="stat__label">Practice sessions</span>
-        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, ATW, Cricket</span>
+        <span class="stat__delta stat__delta--flat" id="st-practice-note">Target, Checkout, ATW, Cricket, Bob's 27</span>
       </div>
       <div class="od-stat">
         <span class="stat__value" id="st-avg">—</span>
@@ -623,6 +649,36 @@
         </dl>
         <div class="trend" id="st-checkout-chart"></div>
         <p class="trend__hint" id="st-checkout-hint" hidden>Darts used per attempt; amber points stopped short.</p>
+      </div>
+    </section>
+
+    <!-- ============ BOB'S 27 ============ -->
+    <section class="panel stats-card" aria-labelledby="st-bobs-title">
+      <div class="panel__head">
+        <h3 class="panel__title" id="st-bobs-title">Bob's 27 · score &amp; doubles</h3>
+      </div>
+      <div class="empty" id="st-bobs-empty" hidden>
+        <span class="empty__title">No Bob's 27 sessions</span>
+        <span class="empty__body">Finish a Bob's 27 run and your score, accuracy, and the doubles you hit or miss most land here.</span>
+      </div>
+      <div class="stats-card__body" id="st-bobs-body" hidden>
+        <dl class="gamefacts gamefacts--3">
+          <div><dt>Best score</dt><dd id="st-bobs-best">—</dd></div>
+          <div><dt>Avg accuracy</dt><dd id="st-bobs-acc">—</dd></div>
+          <div><dt>Avg hits / game</dt><dd id="st-bobs-hits">—</dd></div>
+        </dl>
+        <div class="trend" id="st-bobs-chart"></div>
+        <p class="trend__hint" id="st-bobs-hint" hidden>Final score by completion date, oldest to newest.</p>
+        <div class="bobsdoubles">
+          <div class="bobsdoubles__col">
+            <h4 class="bobsdoubles__title">Most hit doubles</h4>
+            <ul class="bobsdoubles__list" id="st-bobs-hit"></ul>
+          </div>
+          <div class="bobsdoubles__col">
+            <h4 class="bobsdoubles__title">Most missed doubles</h4>
+            <ul class="bobsdoubles__list" id="st-bobs-miss"></ul>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -769,6 +825,6 @@
   window.addEventListener('load', enableScreenLock);
 </script>
 <script>window.DARTS_OPPONENT_PROVIDER = "backend";</script>
-<script src="app.js?v=26" defer></script>
+<script src="app.js?v=27" defer></script>
 </body>
 </html>

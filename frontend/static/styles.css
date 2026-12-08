@@ -329,6 +329,12 @@ svg { display: block; }
 }
 .seg--mode { margin-bottom: var(--s5); }
 .seg--mode .seg__btn { padding: 12px 8px; font-size: var(--fs-body); }
+/* wrapping segmented control: mode groups with five entries flow to rows
+   instead of squeezing every label into one column track */
+.seg--flow {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
 
 .inline { display: flex; gap: var(--s2); align-items: stretch; }
 .select {
@@ -1318,6 +1324,36 @@ body.is-play .tabbar { display: none; }
   font-weight: 700;
 }
 .g9hint { font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
+
+/* ============================================================
+   Bob's 27 — stats card doubles tallies
+   ============================================================ */
+.bobsdoubles {
+  display: grid; gap: var(--s3);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  margin-top: var(--s4);
+}
+.bobsdoubles__col {
+  border: 1px solid var(--border-soft);
+  background: rgba(15, 23, 42, 0.4);
+  border-radius: var(--r-md);
+  padding: var(--s3) var(--s4);
+  display: grid; gap: var(--s2); align-content: start;
+}
+.bobsdoubles__title {
+  margin: 0;
+  font-size: var(--fs-tiny); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--muted);
+}
+.bobsdoubles__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bobsdoubles__row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3);
+  font-size: var(--fs-sm);
+}
+.bobsdoubles__seg { font-weight: 600; color: var(--text-strong); }
+.bobsdoubles__val { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bobsdoubles__empty { font-size: var(--fs-xs); color: var(--faint); }
 
 /* ============================================================
     Responsive
