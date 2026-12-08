@@ -709,6 +709,14 @@
         const darts = checkoutDartsUsed(s);
         return { title: `Checkout practice · ${g.score}`, meta: `${darts} darts used`, fill: Math.min(100, (darts / 3) * 100) };
       }
+      if (g.practice === "x01") {
+        const remaining = s.remaining != null ? s.remaining : 301;
+        return {
+          title: `301 drill · ${remaining} left`,
+          meta: `${s.darts || 0} darts · ${s.visits || 0} visits`,
+          fill: ((301 - remaining) / 301) * 100,
+        };
+      }
       if (g.practice === "atw") {
         return {
           title: `ATW drill · ${Number(s.marks_per) === 3 ? "3 marks" : "1 mark"}`,
@@ -750,9 +758,10 @@
     if (g.kind === "practice") {
       return g.practice === "target" ? "Target"
         : g.practice === "checkout" ? "Checkout"
-          : g.practice === "atw" ? "ATW"
-            : g.practice === "bobs27" ? "Bob's 27"
-              : "Cricket";
+          : g.practice === "x01" ? "301"
+            : g.practice === "atw" ? "ATW"
+              : g.practice === "bobs27" ? "Bob's 27"
+                : "Cricket";
     }
     return g.game === "cricket" ? "Cricket" : g.game === "atw" ? "Around the world" : `01 · ${g.starting}`;
   };
@@ -944,6 +953,12 @@
   const bobsScoreOf = (r) => (r.bob && Number.isFinite(r.bob.score) ? r.bob.score : null);
   const bobsAccOf = (r) => (r.bob && r.bob.darts ? (r.bob.hits / r.bob.darts) * 100 : null);
   const bobsHitsOf = (r) => (r.bob && Number.isFinite(r.bob.hits) ? r.bob.hits : null);
+
+  /* 301 drill history records carry a structured `x01` payload: the session's
+     3-/1-dart averages plus visits, busts, and 0-score visits. */
+  const x01Rows = () => practiceRows().filter((r) => typeOf(r) === "Practice · 301");
+  const x01Avg3Of = (r) => (r.x01 && Number.isFinite(r.x01.avg3) ? r.x01.avg3 : null);
+  const x01Avg1Of = (r) => (r.x01 && Number.isFinite(r.x01.avg1) ? r.x01.avg1 : null);
   const bobsDoubleLabel = (k) => (String(k) === "25" ? "Double bull" : `D${k}`);
 
   function bobsDoubleTally(rows) {
@@ -1436,7 +1451,7 @@
     $("#st-matches").textContent = String(matches.length);
     $("#st-matches-note").textContent = matches.length ? "01, Cricket and Around the world" : "Finish one to start the count";
     $("#st-practice").textContent = String(practice.length);
-    $("#st-practice-note").textContent = practice.length ? "Target, Checkout, ATW, Cricket and Bob's 27" : "Finish one to start the count";
+    $("#st-practice-note").textContent = practice.length ? "Target, Checkout, 301, ATW, Cricket and Bob's 27" : "Finish one to start the count";
 
     let bestAvg = null, bestAvgFrom = "";
     matches.forEach((r) => {
@@ -1541,6 +1556,29 @@
     }) > 0;
     toggleCard("#st-checkout-empty", "#st-checkout-body", hasCheckouts);
 
+    /* 301 drill — averages plus running visit/bust/scoreless totals */
+    const x01 = x01Rows();
+    setText("#st-x01-best", fmt1(statBest(x01, x01Avg3Of)));
+    setText("#st-x01-avg", fmt1(statMean(x01, x01Avg3Of)));
+    setText("#st-x01-avg1", fmt1(statMean(x01, x01Avg1Of)));
+    const x01Totals = x01.reduce((acc, r) => {
+      const d = r.x01 || {};
+      return {
+        visits: acc.visits + (Number(d.visits) || 0),
+        busts: acc.busts + (Number(d.busts) || 0),
+        zeros: acc.zeros + (Number(d.zero_visits) || 0),
+      };
+    }, { visits: 0, busts: 0, zeros: 0 });
+    setText("#st-x01-sessions", String(x01.length));
+    setText("#st-x01-visits", String(x01Totals.visits));
+    setText("#st-x01-busts", String(x01Totals.busts));
+    setText("#st-x01-zeros", String(x01Totals.zeros));
+    const hasX01 = fillTrend("#st-x01-chart", "#st-x01-hint", x01, x01Avg3Of, {
+      format: (v) => v.toFixed(1),
+      title: "301 drill 3-dart average",
+    }) > 0;
+    toggleCard("#st-x01-empty", "#st-x01-body", hasX01);
+
     /* Bob's 27 — final score trend, accuracy, hits per game, doubles tally */
     const bobs = bobsRows();
     const bestBobsScore = statBest(bobs, bobsScoreOf);
@@ -1643,6 +1681,9 @@
       } else if (g.practice === "checkout") {
         title = `Checkout practice · ${g.score}`;
         rows = `<div class="summary__row"><dt>Darts used</dt><dd>${checkoutDartsUsed(s)}</dd></div>`;
+      } else if (g.practice === "x01") {
+        title = `301 drill · ${s.remaining != null ? s.remaining : 301} left`;
+        rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.darts || 0} darts · ${s.visits || 0} visits · ${s.busts || 0} busts</dd></div>`;
       } else if (g.practice === "atw") {
         title = `ATW drill · ${Number(s.marks_per) === 3 ? "3 marks" : "1 mark"} per number`;
         rows = `<div class="summary__row"><dt>Progress</dt><dd>${s.progress || 0} / 21 stations · at ${esc(s.target || "—")}</dd></div>`;
@@ -1752,6 +1793,19 @@
     }
   }
 
+  async function startX01Practice() {
+    try {
+      const resp = await apiJSON("/practice/x01", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!resp || !resp.practice_id) throw new Error("Practice could not be started");
+      launchPractice({ kind: "practice", practice: "x01", id: resp.practice_id, startedAt: Date.now(), state: resp.state });
+    } catch (err) {
+      toast(err.message || "Practice could not be started.");
+    }
+  }
+
   async function startAtwPractice(marksPer) {
     try {
       const resp = await apiJSON("/practice/atw", {
@@ -1798,6 +1852,7 @@
   async function startPractice() {
     if (state.practice === "target") await startTargetPractice($("#target-select").value, state.darts);
     else if (state.practice === "checkout") await startCheckoutPractice(Number($("#checkout-select").value));
+    else if (state.practice === "x01") await startX01Practice();
     else if (state.practice === "atw") await startAtwPractice(state.pAtwMarks);
     else if (state.practice === "bobs27") await startBobs27Practice(state.pBobs);
     else await startCricketPractice();
@@ -1814,6 +1869,7 @@
   async function startHubPractice() {
     if (hubMode === "target") await startTargetPractice($("#hub-target-select").value, hubDarts);
     else if (hubMode === "checkout") await startCheckoutPractice(Number($("#hub-checkout-select").value));
+    else if (hubMode === "x01") await startX01Practice();
     else if (hubMode === "atw") await startAtwPractice(hubAtwMarks);
     else if (hubMode === "bobs27") await startBobs27Practice(hubBobs);
     else await startCricketPractice();
@@ -2052,9 +2108,10 @@
   const playTitle = (g) =>
     g.practice === "target" ? `Target practice · ${targetName(g.target)}`
       : g.practice === "checkout" ? `Checkout practice · ${g.score}`
-        : g.practice === "atw" ? `ATW drill · ${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`
-          : g.practice === "bobs27" ? `Bob's 27${bobsModeBits(g).length ? ` · ${bobsModeBits(g).join(" · ")}` : ""}`
-            : "Cricket drill · clear the board";
+        : g.practice === "x01" ? "301 drill · double out"
+          : g.practice === "atw" ? `ATW drill · ${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`
+            : g.practice === "bobs27" ? `Bob's 27${bobsModeBits(g).length ? ` · ${bobsModeBits(g).join(" · ")}` : ""}`
+              : "Cricket drill · clear the board";
 
   const currentPlay = () => {
     if (!playId) return null;
@@ -2438,6 +2495,73 @@
       </section>`;
   }
 
+  /* Solo 301: a full game from 301 to a double out. The hero tracks the
+     score, the stat strip the running averages, and the log below the
+     committed visits — busts and scoreless visits included. */
+  const x01DartText = (l) =>
+    l === "25" ? "Single bull" : l === "50" ? "Double bull" : l === "0" ? "Miss" : l;
+
+  function x01DrillHtml(g) {
+    const route = routeTextOf(g.advice);
+    const visit = (g.visit || []).map(x01DartText);
+    const full = visit.length >= 3;
+    const idx = full ? "Visit complete" : `Dart ${visit.length + 1} of 3`;
+    const chips = [0, 1, 2].map((i) =>
+      visit[i]
+        ? `<span class="dchip">${esc(visit[i])}</span>`
+        : `<span class="dchip is-empty" aria-hidden="true">–</span>`
+    ).join("");
+    const srVisit = visit.length ? visit.join(", ") : "no darts yet";
+    const all = g.history || [];
+    const shown = all.slice(-10).reverse();
+    const histHtml = shown.length
+      ? shown.map((v) => {
+          const cls = v.bust ? " is-bust" : v.remaining === 0 ? " is-co" : "";
+          const score = v.bust ? "Bust" : `−${v.score}`;
+          return `<li class="mhist__row${cls}">
+            <span class="mhist__darts">${esc((v.darts || []).map(x01DartText).join(" · "))}</span>
+            <span class="mhist__score od-nowrap">${score}</span>
+            <span class="mhist__rem od-nowrap">${v.remaining}</span>
+          </li>`;
+        }).join("")
+      : `<p class="mhist__empty">Visits appear here once committed, newest first.</p>`;
+    const more = all.length > shown.length
+      ? `<p class="mhist__more">Showing last ${shown.length} of ${all.length} visits</p>` : "";
+    const zeros = g.zero_visits || 0;
+    return `
+      <div class="playhero">
+        <span class="playhero__label">301 · double out</span>
+        <span class="playhero__big">${g.remaining}</span>
+        <span class="playhero__route od-nowrap">${route ? `Aim: ${esc(route)}` : ""}</span>
+        <div class="playhero__foot">
+          <span class="playhero__sub od-nowrap">Visit ${(g.visits || 0) + 1} · ${g.darts || 0} darts thrown</span>
+        </div>
+      </div>
+      <div class="playstats">
+        <div class="od-stat"><span class="stat__value">${g.visits || 0}</span><span class="stat__label">Visits</span></div>
+        <div class="od-stat"><span class="stat__value">${fmt1(g.avg3)}</span><span class="stat__label">3-dart avg</span></div>
+        <div class="od-stat"><span class="stat__value">${fmt1(g.avg1)}</span><span class="stat__label">1-dart avg</span></div>
+        <div class="od-stat"><span class="stat__value">${g.busts || 0}</span><span class="stat__label">Busts</span></div>
+      </div>
+      <section class="visit" aria-labelledby="x01-visit-h">
+        <div class="visit__head">
+          <h2 class="visit__title" id="x01-visit-h">This visit</h2>
+          <span class="visit__idx od-nowrap">${idx}</span>
+        </div>
+        <div class="visit__darts">${chips}</div>
+        <span class="sr-only">This visit: ${srVisit}</span>
+      </section>
+      <section class="mhist" aria-label="Visit log">
+        <div class="visit__head">
+          <h2 class="visit__title">Visit log</h2>
+          <span class="visit__idx od-nowrap">${zeros} scoreless visit${zeros === 1 ? "" : "s"}</span>
+        </div>
+        <ol class="mhist__list">${histHtml}</ol>
+        ${more}
+      </section>
+      ${g.finished ? "" : padSection()}`;
+  }
+
   /* ---------- match play: scoreboard, history ---------- */
   const CRICKET_KEYS = ["20", "19", "18", "17", "16", "15", "b"];
   const emptyMarks = () => ({ "20": 0, "19": 0, "18": 0, "17": 0, "16": 0, "15": 0, b: 0 });
@@ -2736,9 +2860,10 @@
       ? matchHtml(g)
       : g.practice === "target" ? targetHtml(g)
         : g.practice === "checkout" ? checkoutHtml(g)
-          : g.practice === "atw" ? atwDrillHtml(g)
-            : g.practice === "bobs27" ? bobs27Html(g)
-              : cricketDrillHtml(g);
+          : g.practice === "x01" ? x01DrillHtml(g)
+            : g.practice === "atw" ? atwDrillHtml(g)
+              : g.practice === "bobs27" ? bobs27Html(g)
+                : cricketDrillHtml(g);
     if (key) {
       const el = body.querySelector(`[data-focus-key="${key}"]`);
       if (el) el.focus();
@@ -2756,8 +2881,10 @@
             ? `${g.done} of ${g.darts} darts thrown, ${g.hits} hits.`
             : g.practice === "checkout"
               ? `Remaining ${g.remaining}. ${g.current.length >= 3 ? "Visit complete." : `Dart ${g.current.length + 1} of 3.`}`
-              : g.practice === "atw"
-                ? `${g.target} · ${g.darts} darts thrown, ${Number(g.visits) || 0} visits, ${atwRunRate(g)}% hits, ${g.progress} stations cleared.`
+              : g.practice === "x01"
+                ? `301 drill: ${g.remaining} left, ${g.darts || 0} darts thrown, ${g.visits || 0} visits, ${g.busts || 0} busts.`
+                : g.practice === "atw"
+                  ? `${g.target} · ${g.darts} darts thrown, ${Number(g.visits) || 0} visits, ${atwRunRate(g)}% hits, ${g.progress} stations cleared.`
                 : g.practice === "bobs27"
                   ? `Bob's 27: score ${g.score}, at ${g.target}, ${g.hits} hits from ${g.darts} darts.`
                   : `${g.visits} visits, ${g.closed} of 7 closed, ${(Number(g.mpr) || 0).toFixed(2)} MPR.`;
@@ -3258,6 +3385,38 @@
           <div class="summary__row"><dt>Darts used</dt><dd>${g.darts}</dd></div>
           <div class="summary__row"><dt>Route</dt><dd>${esc(routeTxt)}</dd></div>
         </dl>`;
+    } else if (g.practice === "x01") {
+      const starting = g.starting_score || 301;
+      const cleared = g.remaining === 0;
+      const avg3 = Number(g.avg3) || 0;
+      const avg1 = Number(g.avg1) || 0;
+      recent.unshift({
+        when: "Just now", at: Date.now(), type: "Practice · 301",
+        label: `${starting} · double out`,
+        result: cleared ? "Checked out" : `Stopped · ${g.remaining} left`,
+        stat: `${avg3.toFixed(1)} avg · ${g.darts || 0} darts`,
+        x01: {
+          starting,
+          darts: g.darts || 0,
+          visits: g.visits || 0,
+          scored: g.scored || 0,
+          busts: g.busts || 0,
+          zero_visits: g.zero_visits || 0,
+          avg3,
+          avg1,
+          cleared,
+        },
+      });
+      summaryHtml = `
+        <dl class="summary">
+          <div class="summary__row"><dt>Result</dt><dd>${cleared ? `Checked out in ${g.darts || 0} darts` : `${g.remaining} left`}</dd></div>
+          <div class="summary__row"><dt>Darts thrown</dt><dd>${g.darts || 0}</dd></div>
+          <div class="summary__row"><dt>Visits</dt><dd>${g.visits || 0}</dd></div>
+          <div class="summary__row"><dt>3-dart avg</dt><dd>${avg3.toFixed(1)}</dd></div>
+          <div class="summary__row"><dt>1-dart avg</dt><dd>${avg1.toFixed(1)}</dd></div>
+          <div class="summary__row"><dt>Busts</dt><dd>${g.busts || 0}</dd></div>
+          <div class="summary__row"><dt>0-score visits</dt><dd>${g.zero_visits || 0}</dd></div>
+        </dl>`;
     } else if (g.practice === "atw") {
       const visits = Number(g.visits) || 0;
       const bullRounds = Number(g.bull_rounds) || 0;
@@ -3621,6 +3780,7 @@
       });
       $("#hub-start-target").addEventListener("click", startHubPractice);
       $("#hub-start-checkout").addEventListener("click", startHubPractice);
+      $("#hub-start-x01").addEventListener("click", startHubPractice);
       $("#hub-start-atw").addEventListener("click", startHubPractice);
       $("#hub-start-cricket").addEventListener("click", startHubPractice);
       $("#hub-start-bobs27").addEventListener("click", startHubPractice);
@@ -3704,7 +3864,7 @@
         playMsg = "";
         if (isMatch) throwMatchSegment(segment);
         else if (g.practice === "checkout") checkoutThrow(g.entry, segment);
-        else if (g.practice === "atw" || g.practice === "cricket") drillThrow(g.entry, { segment });
+        else if (g.practice === "atw" || g.practice === "cricket" || g.practice === "x01") drillThrow(g.entry, { segment });
       };
 
       const cri = e.target.closest("[data-cri]");
