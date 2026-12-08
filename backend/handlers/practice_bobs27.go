@@ -131,6 +131,7 @@ func StartBobs27Practice(w http.ResponseWriter, r *http.Request) {
 	pid := uuid.New().String()
 	practiceMu.Lock()
 	bobs27Games[pid] = game
+	savePractice(pid, practiceKindBobs27, game)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -144,8 +145,14 @@ func Bobs27PracticeThrow(w http.ResponseWriter, r *http.Request) {
 	game, ok := bobs27Games[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		game = &engine.Bobs27Game{}
+		if !loadPractice(id, practiceKindBobs27, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		bobs27Games[id] = game
+		practiceMu.Unlock()
 	}
 
 	var req Bobs27ThrowRequest
@@ -168,6 +175,7 @@ func Bobs27PracticeThrow(w http.ResponseWriter, r *http.Request) {
 	if st.Message == "" && ended {
 		st.Message = bobs27VisitMessage(game)
 	}
+	savePractice(id, practiceKindBobs27, game)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(Bobs27PracticeResponse{PracticeID: id, State: st})

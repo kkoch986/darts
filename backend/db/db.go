@@ -151,6 +151,16 @@ func InitDB(path string) {
 		FOREIGN KEY (match_id) REFERENCES matches(id)
 	)`)
 
+	// Ensure practice_sessions table exists (idempotent) so in-progress
+	// practice drills survive server restarts.
+	_, _ = DB.Exec(`CREATE TABLE IF NOT EXISTS practice_sessions (
+		id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		state_json TEXT NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`)
+
 	mergeDuplicatePlayers()
 	fixBotPlayers()
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/ken/darts-backend/db"
 	"github.com/ken/darts-backend/engine"
 )
 
@@ -21,6 +22,37 @@ var (
 	cricketGames  = make(map[string]*cricketDrillSession)
 	practiceMu    sync.RWMutex
 )
+
+const (
+	practiceKindCheckout = "checkout"
+	practiceKindX01      = "x01"
+	practiceKindTarget   = "target"
+	practiceKindAtw      = "atw"
+	practiceKindCricket  = "cricket"
+	practiceKindBobs27   = "bobs27"
+)
+
+func savePractice(id, kind string, v any) {
+	if db.DB == nil {
+		return
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	_ = db.SavePracticeSession(id, kind, string(b))
+}
+
+func loadPractice(id, wantKind string, dst any) bool {
+	if db.DB == nil {
+		return false
+	}
+	kind, raw, ok := db.LoadPracticeSession(id)
+	if !ok || kind != wantKind || raw == "" {
+		return false
+	}
+	return json.Unmarshal([]byte(raw), dst) == nil
+}
 
 // SegmentThrowRequest is one dart of a segment-throwing drill.
 type SegmentThrowRequest struct {
@@ -67,6 +99,7 @@ func StartCheckoutPractice(w http.ResponseWriter, r *http.Request) {
 	pid := uuid.New().String()
 	practiceMu.Lock()
 	practiceGames[pid] = game
+	savePractice(pid, practiceKindCheckout, game)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -84,8 +117,15 @@ func CheckoutPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	game, ok := practiceGames[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		game = &engine.X01GameState{}
+		if !loadPractice(id, practiceKindCheckout, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		refreshGameAdvice(game)
+		practiceMu.Lock()
+		practiceGames[id] = game
+		practiceMu.Unlock()
 	}
 
 	var req CheckoutThrowRequest
@@ -115,6 +155,7 @@ func CheckoutPracticeThrow(w http.ResponseWriter, r *http.Request) {
 		game.RecomputeScores()
 	}
 	refreshGameAdvice(game)
+	savePractice(id, practiceKindCheckout, game)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(CheckoutPracticeResponse{
@@ -194,6 +235,7 @@ func StartTargetPractice(w http.ResponseWriter, r *http.Request) {
 	id := uuid.New().String()
 	practiceMu.Lock()
 	targetGames[id] = state
+	savePractice(id, practiceKindTarget, state)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -207,8 +249,14 @@ func TargetPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	state, ok := targetGames[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		state = &TargetPracticeState{}
+		if !loadPractice(id, practiceKindTarget, state) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		targetGames[id] = state
+		practiceMu.Unlock()
 	}
 
 	var req DrillThrowRequest
@@ -218,6 +266,7 @@ func TargetPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	state.ThrowHit(req.Hit)
+	savePractice(id, practiceKindTarget, state)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(TargetPracticeResponse{PracticeID: id, State: state})
@@ -387,6 +436,7 @@ func StartAtwPractice(w http.ResponseWriter, r *http.Request) {
 	pid := uuid.New().String()
 	practiceMu.Lock()
 	atwGames[pid] = game
+	savePractice(pid, practiceKindAtw, game)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -400,8 +450,14 @@ func AtwPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	game, ok := atwGames[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		game = &engine.AtwGameState{}
+		if !loadPractice(id, practiceKindAtw, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		atwGames[id] = game
+		practiceMu.Unlock()
 	}
 
 	var req SegmentThrowRequest
@@ -429,6 +485,7 @@ func AtwPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	if st.Message == "" && ended {
 		st.Message = "Visit complete — next dart opens a new visit."
 	}
+	savePractice(id, practiceKindAtw, game)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(AtwPracticeResponse{PracticeID: id, State: st})
@@ -445,6 +502,25 @@ type StartCricketPracticeRequest struct{}
 type cricketDrillSession struct {
 	game  *engine.CricketGameState
 	darts int
+}
+
+type cricketDrillPersisted struct {
+	Game  *engine.CricketGameState `json:"game"`
+	Darts int                      `json:"darts"`
+}
+
+func (s *cricketDrillSession) MarshalJSON() ([]byte, error) {
+	return json.Marshal(cricketDrillPersisted{Game: s.game, Darts: s.darts})
+}
+
+func (s *cricketDrillSession) UnmarshalJSON(b []byte) error {
+	var p cricketDrillPersisted
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	s.game = p.Game
+	s.darts = p.Darts
+	return nil
 }
 
 type CricketPracticeState struct {
@@ -516,6 +592,7 @@ func StartCricketPractice(w http.ResponseWriter, r *http.Request) {
 	pid := uuid.New().String()
 	practiceMu.Lock()
 	cricketGames[pid] = s
+	savePractice(pid, practiceKindCricket, s)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -529,8 +606,14 @@ func CricketPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	s, ok := cricketGames[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		s = &cricketDrillSession{}
+		if !loadPractice(id, practiceKindCricket, s) || s.game == nil {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		practiceMu.Lock()
+		cricketGames[id] = s
+		practiceMu.Unlock()
 	}
 
 	var req SegmentThrowRequest
@@ -559,6 +642,7 @@ func CricketPracticeThrow(w http.ResponseWriter, r *http.Request) {
 	if st.Message == "" && ended {
 		st.Message = "Visit complete — next dart opens a new visit."
 	}
+	savePractice(id, practiceKindCricket, s)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(CricketPracticeResponse{PracticeID: id, State: st})

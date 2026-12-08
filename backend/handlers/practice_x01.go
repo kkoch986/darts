@@ -207,6 +207,7 @@ func StartX01Practice(w http.ResponseWriter, r *http.Request) {
 	pid := uuid.New().String()
 	practiceMu.Lock()
 	x01DrillGames[pid] = game
+	savePractice(pid, practiceKindX01, game)
 	practiceMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -220,8 +221,15 @@ func X01PracticeThrow(w http.ResponseWriter, r *http.Request) {
 	game, ok := x01DrillGames[id]
 	practiceMu.RUnlock()
 	if !ok {
-		http.Error(w, "practice session not found", http.StatusNotFound)
-		return
+		game = &engine.X01GameState{}
+		if !loadPractice(id, practiceKindX01, game) {
+			http.Error(w, "practice session not found", http.StatusNotFound)
+			return
+		}
+		refreshGameAdvice(game)
+		practiceMu.Lock()
+		x01DrillGames[id] = game
+		practiceMu.Unlock()
 	}
 
 	var req SegmentThrowRequest
@@ -242,6 +250,7 @@ func X01PracticeThrow(w http.ResponseWriter, r *http.Request) {
 
 	st := x01DrillState(game)
 	st.Message = x01DrillMessage(result, throwErr, st)
+	savePractice(id, practiceKindX01, game)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(X01DrillResponse{
