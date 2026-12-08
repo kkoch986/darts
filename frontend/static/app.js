@@ -1391,34 +1391,14 @@
     }) > 0;
     toggleCard("#st-cricket-empty", "#st-cricket-body", hasCricket);
 
-    /* Around the World — running totals across every ATW session, then the
-       per-match hit rate. Only sessions logged with a structured tally feed
-       the totals; rows from older builds are skipped. */
-    const tallied = recent.filter((r) => r.atw);
-    const totals = tallied.reduce((acc, r) => ({
-      visits: acc.visits + Number(r.atw.visits || 0),
-      darts: acc.darts + Number(r.atw.darts || 0),
-      hits: acc.hits + Number(r.atw.hits || 0),
-      bull: acc.bull + Number(r.atw.bull_rounds || 0),
-    }), { visits: 0, darts: 0, hits: 0, bull: 0 });
-    const totalsEl = $("#st-atw-totals");
-    if (totalsEl) totalsEl.hidden = tallied.length === 0;
-    setText("#st-atw-visits", String(totals.visits));
-    setText("#st-atw-acc", totals.darts ? fmtPct((totals.hits / totals.darts) * 100) : "—");
-    setText("#st-atw-bull", String(totals.bull));
-
+    /* Around the World — hit rate over time */
     const atw = matches.filter((r) => typeOf(r) === "Around the world");
     setText("#st-atw-best", fmtPct(statBest(atw, atwRateOf)));
     setText("#st-atw-avg", fmtPct(statMean(atw, atwRateOf)));
     const hasAtw = fillTrend("#st-atw-chart", "#st-atw-hint", atw, atwRateOf, {
       format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent", title: "Around the World hit rate",
     }) > 0;
-    /* Drill-only players have totals but no match trend: keep the trend body
-       hidden and don't show the empty state above their totals. */
-    const atwEmpty = $("#st-atw-empty");
-    const atwBody = $("#st-atw-body");
-    if (atwEmpty) atwEmpty.hidden = hasAtw || tallied.length > 0;
-    if (atwBody) atwBody.hidden = !hasAtw;
+    toggleCard("#st-atw-empty", "#st-atw-body", hasAtw);
 
     /* Target — session hit rate over time */
     const targets = practice.filter((r) => typeOf(r) === "Practice · Target");
@@ -1453,6 +1433,38 @@
       dotClassOf: (r) => (r.result === "Cleared" ? "" : "trend__dot--miss"),
     }) > 0;
     toggleCard("#st-checkout-empty", "#st-checkout-body", hasCheckouts);
+
+    /* Around the World practice — historical performance per drill session:
+       accuracy and the visits spent stuck at the bull. Only sessions logged
+       with a structured tally feed the charts; the fewest-darts fact also
+       accepts the plain dart count older rows carry in their stat string. */
+    const atwDrills = practice.filter((r) => typeOf(r) === "Practice · ATW");
+    const atwTallied = atwDrills.filter((r) => r.atw);
+    const atwAccOf = (r) => (r.atw && Number(r.atw.darts) > 0
+      ? (Number(r.atw.hits) / Number(r.atw.darts)) * 100 : null);
+    const atwBullOf = (r) => (r.atw && Number.isFinite(Number(r.atw.bull_rounds))
+      ? Number(r.atw.bull_rounds) : null);
+    const atwClearDartsOf = (r) => {
+      if (r.atw && Number(r.atw.darts) > 0) return Number(r.atw.darts);
+      const m = /(\d+)\s*dart/.exec(String(r.stat));
+      return m ? Number(m[1]) : null;
+    };
+    const drillDarts = statValues(atwDrills, atwClearDartsOf);
+    const fewestDarts = drillDarts.length
+      ? drillDarts.reduce((best, x) => (x.v < best.v ? x : best))
+      : null;
+    setText("#st-atwp-sessions", String(atwDrills.length));
+    setText("#st-atwp-fewest", fewestDarts ? String(fewestDarts.v) : "—");
+    setText("#st-atwp-accavg", fmtPct(statMean(atwTallied, atwAccOf)));
+    fillTrend("#st-atwp-acc-chart", "#st-atwp-acc-hint", atwTallied, atwAccOf, {
+      format: fmtPct, axisFormat: (v) => `${Math.round(v)}%`, scale: "percent",
+      title: "Around the World practice accuracy",
+    });
+    fillTrend("#st-atwp-bull-chart", "#st-atwp-bull-hint", atwTallied, atwBullOf, {
+      format: (v) => `${Math.round(v)}`, axisFormat: (v) => String(Math.round(v)),
+      title: "Around the World rounds at bull",
+    });
+    toggleCard("#st-atwp-empty", "#st-atwp-body", atwDrills.length > 0);
 
     /* all results */
     $("#st-results-empty").hidden = recent.length > 0;
@@ -2212,21 +2224,6 @@
       ? `${atwStepLabel(g.progress[i])} · ${g.atwMarks[i] || 0}/3`
       : atwStepLabel(g.progress[i]));
 
-  /* The bull-station rules live in the engine, so a finished match's visit
-     tally (visits, darts, hits, bull rounds) comes from the backend's match
-     stats. Credits the human seat when the match has one, else the winner. */
-  async function atwSeatTally(m, g, widx) {
-    try {
-      const s = await apiJSON(`/matches/${m.id}/stats`);
-      const per = (s && s.atw) || {};
-      const seat = g.players.findIndex((p) => !p.isBot);
-      const pid = (g.players[seat >= 0 ? seat : widx] || {}).id;
-      return (pid && per[pid]) || null;
-    } catch {
-      return null;
-    }
-  }
-
   const matchTitle = (g) =>
     g.game === "cricket"
       ? `Cricket · ${g.players[0].short} vs ${g.players[1].short}`
@@ -2824,20 +2821,12 @@
         stat: `${mprStr(g, widx)} MPR`,
       });
     } else if (g.game === "atw") {
-      const row = {
+      recent.unshift({
         when: "Just now", at: Date.now(), type: "Around the world",
         a: g.players[0].name, b: g.players[1].name,
         winner: widx === 0 ? "a" : "b",
         result: `${wname} won ${g.legsWon[0]}–${g.legsWon[1]}`,
         stat: `${atwHitPct(g, widx)}% hits`,
-      };
-      recent.unshift(row);
-      /* Profile totals sum the engine's per-match visit tally, so fetch it
-         and attach it to the row once it lands. */
-      atwSeatTally(m, g, widx).then((tally) => {
-        if (!tally) return;
-        row.atw = tally;
-        repo.recentResults.save(recent.slice(0, 40));
       });
     } else {
       recent.unshift({

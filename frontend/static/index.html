@@ -565,19 +565,11 @@
     <!-- ============ AROUND THE WORLD ============ -->
     <section class="panel stats-card" aria-labelledby="st-atw-title">
       <div class="panel__head">
-        <h3 class="panel__title" id="st-atw-title">Around the World</h3>
-      </div>
-      <div class="stats-card__body" id="st-atw-totals" hidden>
-        <dl class="gamefacts gamefacts--3">
-          <div><dt>Visits</dt><dd id="st-atw-visits">—</dd></div>
-          <div><dt>Accuracy</dt><dd id="st-atw-acc">—</dd></div>
-          <div><dt>Rounds at bull</dt><dd id="st-atw-bull">—</dd></div>
-        </dl>
-        <p class="trend__hint">Running totals across your ATW matches and drills.</p>
+        <h3 class="panel__title" id="st-atw-title">Around the World · hit rate</h3>
       </div>
       <div class="empty" id="st-atw-empty" hidden>
         <span class="empty__title">No Around the World matches yet</span>
-        <span class="empty__body">Finish a race or clear a drill to start your ATW totals.</span>
+        <span class="empty__body">Finish a race to see your hit rate by match.</span>
       </div>
       <div class="stats-card__body" id="st-atw-body" hidden>
         <dl class="gamefacts">
@@ -631,6 +623,28 @@
         </dl>
         <div class="trend" id="st-checkout-chart"></div>
         <p class="trend__hint" id="st-checkout-hint" hidden>Darts used per attempt; amber points stopped short.</p>
+      </div>
+    </section>
+
+    <!-- ============ ATW PRACTICE ============ -->
+    <section class="panel stats-card" aria-labelledby="st-atwp-title">
+      <div class="panel__head">
+        <h3 class="panel__title" id="st-atwp-title">Around the World practice</h3>
+      </div>
+      <div class="empty" id="st-atwp-empty" hidden>
+        <span class="empty__title">No ATW practice sessions</span>
+        <span class="empty__body">Clear an Around the World drill to chart your accuracy and bull close-outs here.</span>
+      </div>
+      <div class="stats-card__body" id="st-atwp-body" hidden>
+        <dl class="gamefacts gamefacts--3">
+          <div><dt>Sessions</dt><dd id="st-atwp-sessions">—</dd></div>
+          <div><dt>Fewest darts</dt><dd id="st-atwp-fewest">—</dd></div>
+          <div><dt>Avg accuracy</dt><dd id="st-atwp-accavg">—</dd></div>
+        </dl>
+        <div class="trend" id="st-atwp-acc-chart"></div>
+        <p class="trend__hint" id="st-atwp-acc-hint" hidden>Hit rate per session by date, oldest to newest.</p>
+        <div class="trend" id="st-atwp-bull-chart"></div>
+        <p class="trend__hint" id="st-atwp-bull-hint" hidden>Visits thrown at the bull per session — how long the close-out ran.</p>
       </div>
     </section>
 
