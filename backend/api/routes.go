@@ -74,6 +74,7 @@ func Setup() http.Handler {
 		})
 
 		r.Route("/practice", func(r chi.Router) {
+			r.Delete("/sessions/{id}", handlers.DeletePracticeSession)
 			r.Post("/checkout", handlers.StartCheckoutPractice)
 			r.Post("/checkout/{id}/throw", handlers.CheckoutPracticeThrow)
 			r.Post("/checkout/{id}/undo", handlers.CheckoutPracticeUndo)

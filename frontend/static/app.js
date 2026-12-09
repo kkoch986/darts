@@ -1019,6 +1019,27 @@
     ];
   }
 
+  /* Deleting a saved result removes the row from the profile's recent list
+     and, best effort, the backend record behind it: the match (which cascades
+     to its games) or the persisted practice-drill session. The row stays
+     deleted even if the backend call fails — the record may already be gone. */
+  async function deleteSavedResult(idx) {
+    const r = recent[idx];
+    if (!r) return;
+    recent.splice(idx, 1);
+    repo.recentResults.save(recent);
+    const cleanup = [];
+    if (r.matchId) cleanup.push(apiJSON(`/matches/${encodeURIComponent(r.matchId)}`, { method: "DELETE" }).catch(() => {}));
+    if (r.practiceId) cleanup.push(apiJSON(`/practice/sessions/${encodeURIComponent(r.practiceId)}`, { method: "DELETE" }).catch(() => {}));
+    await Promise.allSettled(cleanup);
+    renderRecent();
+    renderResultsPage();
+    renderHub();
+    renderHomeStats();
+    if (view === "stats") renderStats();
+    toast("Result deleted");
+  }
+
   async function openResultDetail(idx) {
     const r = recent[idx];
     if (!r) return;
@@ -1030,10 +1051,23 @@
     openSheet(title, `
       ${summaryRowsHtml(baseRows)}
       <div id="${bodyId}">${r.matchId ? '<p class="note">Loading match details…</p>' : ""}</div>
+      <button type="button" class="btn btn--danger btn--block" id="result-detail-delete">Delete result</button>
       <button type="button" class="btn btn--ghost btn--block" id="result-detail-close">Close</button>`);
 
     const closeBtn = $("#result-detail-close");
     if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+
+    /* two-tap confirm so a stray tap can't wipe a result */
+    const delBtn = $("#result-detail-delete");
+    if (delBtn) delBtn.addEventListener("click", () => {
+      if (delBtn.dataset.confirm !== "1") {
+        delBtn.dataset.confirm = "1";
+        delBtn.textContent = "Tap again to confirm delete";
+        return;
+      }
+      closeSheet();
+      deleteSavedResult(idx);
+    });
 
     if (!r.matchId) return;
     const target = document.getElementById(bodyId);
@@ -3922,6 +3956,7 @@
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · Target",
         label: `${targetName(g.target)} · ${g.darts} darts`, result: `${g.hits} hits`, stat: `${rate}%`,
+        practiceId: g.id,
       });
       summaryHtml = `
         <dl class="summary">
@@ -3939,6 +3974,7 @@
         label: `${g.score} · double out`,
         result: cleared ? "Cleared" : `Stopped · ${g.remaining} left`,
         stat: `${g.darts} darts`,
+        practiceId: g.id,
       });
       summaryHtml = `
         <dl class="summary">
@@ -3954,6 +3990,7 @@
       const avg1 = Number(g.avg1) || 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · 301",
+        practiceId: g.id,
         label: `${starting} · double out`,
         result: cleared ? "Checked out" : `Stopped · ${g.remaining} left`,
         stat: `${avg3.toFixed(1)} avg · ${g.darts || 0} darts`,
@@ -3985,6 +4022,7 @@
       const rate = g.darts ? Math.round((g.hits / g.darts) * 100) : 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · ATW",
+        practiceId: g.id,
         label: `${Number(g.marks_per) === 3 ? "3 marks" : "1 mark"} per number`,
         result: "Cleared",
         stat: `${g.darts} darts · ${visits} visits`,
@@ -4013,6 +4051,7 @@
       const resultTxt = g.eliminated ? `Eliminated · ${g.score} pts` : completed ? "Run complete" : "Ended early";
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · Bob's 27",
+        practiceId: g.id,
         label: modeLabel,
         result: resultTxt,
         stat: `${rate}% · ${g.score} pts`,
@@ -4038,6 +4077,7 @@
       const mpr = Number(g.mpr) || 0;
       recent.unshift({
         when: "Just now", at: Date.now(), type: "Practice · Cricket",
+        practiceId: g.id,
         label: "Clear the board",
         result: "Cleared",
         stat: `${g.darts} darts · ${visits} visits`,

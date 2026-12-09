@@ -43,6 +43,28 @@ func savePractice(id, kind string, v any) {
 	_ = db.SavePracticeSession(id, kind, string(b))
 }
 
+// DeletePracticeSession removes a persisted practice drill session (any kind)
+// and drops its in-memory state, so finished or abandoned drills can be
+// cleaned up from history. It is safe to call for ids that do not exist.
+func DeletePracticeSession(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if db.DB != nil {
+		if err := db.DeletePracticeSession(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	practiceMu.Lock()
+	delete(practiceGames, id)
+	delete(x01DrillGames, id)
+	delete(targetGames, id)
+	delete(atwGames, id)
+	delete(cricketGames, id)
+	delete(bobs27Games, id)
+	practiceMu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func loadPractice(id, wantKind string, dst any) bool {
 	if db.DB == nil {
 		return false
