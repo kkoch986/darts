@@ -551,7 +551,18 @@
     if (mins < 60) return `${mins}m ago`;
     const hrs = Math.round(mins / 60);
     if (hrs < 24) return `${hrs}h ago`;
-    return `${Math.round(hrs / 24)}d ago`;
+    const days = Math.round(hrs / 24);
+    if (days < 7) return `${days}d ago`;
+    if (days < 30) return `${Math.round(days / 7)}w ago`;
+    if (days < 365) return `${Math.round(days / 30)}mo ago`;
+    return `${Math.round(days / 365)}y ago`;
+  }
+
+  /* "When" labels are computed from the row's stored timestamp at render time;
+     r.when is only a fallback for legacy rows that never got an `at` stamp. */
+  function whenLabel(r) {
+    if (r && Number.isFinite(r.at) && r.at > 0) return timeAgo(r.at);
+    return (r && r.when) || "—";
   }
 
   function toast(msg) {
@@ -914,7 +925,7 @@
     }
     return `
         <tr class="rtable__row rtable__row--click" data-result-idx="${idx}" tabindex="0" role="button" aria-label="View details for ${esc(r.type)} ${esc(r.result)}">
-          <td class="cell-when" data-label="When">${esc(r.when)}</td>
+          <td class="cell-when" data-label="When">${esc(whenLabel(r))}</td>
           <td class="cell-type" data-label="Type">${esc(r.type)}</td>
           <td class="cell-matchup" data-label="Matchup">${matchup}</td>
           <td class="cell-result" data-label="Result">${esc(r.result)}</td>
@@ -948,13 +959,13 @@
   }
 
   function resultWhenText(r) {
-    if (r.when && r.at) {
+    if (r && Number.isFinite(r.at)) {
       const d = new Date(r.at);
       if (!Number.isNaN(d.getTime())) {
-        return `${r.when} · ${d.toLocaleString()}`;
+        return `${timeAgo(r.at)} · ${d.toLocaleString()}`;
       }
     }
-    return r.when || "—";
+    return (r && r.when) || "—";
   }
 
   function summaryRowsHtml(rows) {
@@ -1160,7 +1171,7 @@
       ? "—" : `${bestCheckout}<span class="stat__unit">${bestCheckout === 1 ? "dart" : "darts"}</span>`;
     const checkoutNote = $("#home-checkout-note");
     if (checkoutNote) checkoutNote.textContent = checkoutRow
-      ? `${checkoutRow.label || checkoutRow.type} · ${checkoutRow.when}` : "No checkouts yet";
+      ? `${checkoutRow.label || checkoutRow.type} · ${whenLabel(checkoutRow)}` : "No checkouts yet";
 
     const resultsEl = $("#home-results");
     if (resultsEl) resultsEl.textContent = String(recent.length);
@@ -1265,7 +1276,7 @@
     $("#hub-recent-wrap").hidden = rows.length === 0;
     $("#hub-recent-body").innerHTML = rows.map(({ r, idx }) => `
         <tr class="rtable__row rtable__row--click" data-result-idx="${idx}" tabindex="0" role="button" aria-label="View details for ${esc(r.type)} ${esc(r.result)}">
-          <td class="cell-when" data-label="When">${esc(r.when)}</td>
+          <td class="cell-when" data-label="When">${esc(whenLabel(r))}</td>
           <td class="cell-type" data-label="Mode">${esc(String(r.type).replace(/^Practice · /, ""))}</td>
           <td class="cell-matchup" data-label="Session">${esc(r.label)}</td>
           <td class="cell-result" data-label="Result">${esc(r.result)}</td>
@@ -1282,12 +1293,12 @@
       const v = rateOf(r);
       if (v !== null && (bestRate === null || v > bestRate)) {
         bestRate = v;
-        bestRateFrom = `${r.label} · ${r.when}`;
+        bestRateFrom = `${r.label} · ${whenLabel(r)}`;
       }
       const d = clearDartsOf(r);
       if (d !== null && (fastest === null || d < fastest)) {
         fastest = d;
-        fastestFrom = `${r.label} · ${r.when}`;
+        fastestFrom = `${r.label} · ${whenLabel(r)}`;
       }
     });
 
@@ -1671,7 +1682,7 @@
       const a = avgOf(r);
       if (a !== null && (bestAvg === null || a > bestAvg)) {
         bestAvg = a;
-        bestAvgFrom = `${r.when} · ${r.type}`;
+        bestAvgFrom = `${whenLabel(r)} · ${r.type}`;
       }
     });
     $("#st-avg").textContent = bestAvg === null ? "—" : bestAvg.toFixed(1);
@@ -1682,7 +1693,7 @@
       const v = rateOf(r);
       if (v !== null && (bestRate === null || v > bestRate)) {
         bestRate = v;
-        bestRateFrom = `${r.label} · ${r.when}`;
+        bestRateFrom = `${r.label} · ${whenLabel(r)}`;
       }
     });
     $("#st-rate").textContent = bestRate === null ? "—" : `${bestRate}%`;
@@ -1696,7 +1707,7 @@
   const statsState = { tab: "match", mode: { match: "01", practice: "target" } };
 
   function statsWhen(r) {
-    return r && Number.isFinite(r.at) ? fullDate(r.at) : (r && r.when) || "—";
+    return r && Number.isFinite(r.at) ? fullDate(r.at) : whenLabel(r);
   }
   function statsMatchup(r) {
     if (!r) return "—";
